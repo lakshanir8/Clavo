@@ -79,9 +79,13 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   (Having reload also apply settings is engine-side work.)
 - CI: --selftest-mgr now also saves maxResults:7 through the real settings
   path and the job asserts "settings":true in the shell log.
-- Proven: pending this milestone's CI run on lakshanir8/Clavo.
-- Not proven: the settings form's look and interaction on a real PC; the
-  engine applying changed settings without a restart.
+- Proven: CI run 47781555005 on lakshanir8/Clavo - shell log shows
+  manager settings_saved and mgr_selftest opened/saved/settings all true;
+  engine log still shows reloaded notes:5; unit, Notepad integration and tray
+  selftest green.
+- Not proven: the settings form's look and interaction on a real PC (CI saves
+  through the shell path without clicking the form); the engine applying
+  changed settings without a restart.
 
 ### M10 - Manager window "Open Clavo" (S2) (Dec 7, 2026) - pushed
 - A normal window (closable, not topmost) hosting ui/manager.html in the
