@@ -1,8 +1,7 @@
 // Clavo popup shell.
 // Frameless, non-activating, always-on-top transparent WebView2 window.
 // Engine -> shell : NDJSON lines on the child engine's stdout (results/hide/theme/quit).
-// Shell -> engine : WM_COPYDATA to hidden window "PromptPocketEngine" (UTF-16 JSON line);
-//                   fallback: append to %TEMP%\PromptPocket\commands.ndjson.
+// Shell -> engine : WM_COPYDATA to hidden window "PromptPocketEngine" (UTF-16 JSON line).
 // UI    <-> shell : chrome.webview postMessage bridge.
 using System.Diagnostics;
 using System.Drawing;
@@ -12,7 +11,7 @@ using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
-namespace PromptPocket.Shell;
+namespace Clavo.Shell;
 
 internal static class Program
 {
@@ -32,8 +31,7 @@ internal sealed class Options
     public bool SelfTestTray;
     public string? EnginePath;
     public string EngineArgs = "--headless";
-    public string UiDir;
-    public int X = 200, Y = 200, Width = 560;
+    public string UiDir = "";
     public string LogPath = Path.Combine(Path.GetTempPath(), "Clavo", "shell-events.ndjson");
 
     public static Options Parse(string[] args)
@@ -47,8 +45,6 @@ internal sealed class Options
                 case "--engine": o.EnginePath = args[++i]; break;
                 case "--engine-args": o.EngineArgs = args[++i]; break;
                 case "--ui": o.UiDir = Path.GetFullPath(args[++i]); break;
-                case "--pos": o.X = int.Parse(args[++i]); o.Y = int.Parse(args[++i]); break;
-                case "--width": o.Width = int.Parse(args[++i]); break;
                 case "--log": o.LogPath = args[++i]; break;
                 case "--selftest-tray": o.SelfTestTray = true; break;
             }
@@ -67,7 +63,9 @@ internal sealed class PopupContext : ApplicationContext
     private Process? _engine;
     private readonly object _writeLock = new();
     private NotifyIcon? _tray;
+    private Icon? _trayIcon;
     private ToolStripMenuItem? _pauseItem;
+    private bool _engineWindowMissLogged;
     internal volatile bool EngineReady;
     private bool _paused;
 
@@ -104,7 +102,8 @@ internal sealed class PopupContext : ApplicationContext
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(quitItem);
-        _tray = new NotifyIcon { Icon = MakeIcon(), Text = "Clavo", ContextMenuStrip = menu, Visible = true };
+        _trayIcon = MakeIcon();
+        _tray = new NotifyIcon { Icon = _trayIcon, Text = "Clavo", ContextMenuStrip = menu, Visible = true };
     }
 
     private static Icon MakeIcon()
@@ -119,7 +118,9 @@ internal sealed class PopupContext : ApplicationContext
             using var font = new Font("Segoe UI", 17, FontStyle.Bold);
             g.DrawString("P", font, Brushes.White, 6, 3);
         }
-        return Icon.FromHandle(bmp.GetHicon());
+        var icon = Icon.FromHandle(bmp.GetHicon());
+        bmp.Dispose();
+        return icon; // HICON destroyed via DestroyIcon on exit
     }
 
     private void TogglePause()
@@ -201,7 +202,7 @@ internal sealed class PopupContext : ApplicationContext
         var payload = kind switch
         {
             "ready" => "{\"cmd\":\"ready\"}",
-            "pick" => "{\"cmd\":\"pick\",\"id\":\"" + ev.GetProperty("id").GetString() + "\"}",
+            "pick" => JsonSerializer.Serialize(new { cmd = "pick", id = ev.GetProperty("id").GetString() }),
             "nav" => "{\"cmd\":\"nav\",\"index\":" + ev.GetProperty("index").GetInt32() + "}",
             "close" => "{\"cmd\":\"close\"}",
             "pause" => "{\"cmd\":\"pause\"}",
@@ -209,31 +210,42 @@ internal sealed class PopupContext : ApplicationContext
             "quit" => "{\"cmd\":\"quit\"}",
             _ => ev.GetRawText()
         };
-        // WM_COPYDATA to the engine's hidden window; fallback: command file.
+        // WM_COPYDATA to the engine's hidden window. There is no file fallback:
+        // the engine reads only WM_COPYDATA, so a missing window means the
+        // command is dropped; log it once so real-PC debugging can see it.
         var hwnd = NativeMethods.FindWindow(null, "PromptPocketEngine");
-        if (hwnd != IntPtr.Zero)
+        if (hwnd == IntPtr.Zero)
         {
-            var bytes = (payload.Length + 1) * 2;
-            var ptr = Marshal.StringToHGlobalUni(payload);
-            try
+            if (!_engineWindowMissLogged)
             {
-                var cds = new NativeMethods.COPYDATASTRUCT { dwData = IntPtr.Zero, cbData = bytes, lpData = ptr };
-                NativeMethods.SendMessage(hwnd, NativeMethods.WM_COPYDATA, _form.Handle, ref cds);
+                _engineWindowMissLogged = true;
+                Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> {
+                    ["event"] = "shell_error", ["detail"] = "engine window not found; command dropped: " + payload }));
             }
-            finally { Marshal.FreeHGlobal(ptr); }
+            return;
         }
-        else
+        var bytes = (payload.Length + 1) * 2;
+        var ptr = Marshal.StringToHGlobalUni(payload);
+        try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "Clavo");
-            Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "commands.ndjson"), ev.GetRawText() + "\n");
+            var cds = new NativeMethods.COPYDATASTRUCT { dwData = IntPtr.Zero, cbData = bytes, lpData = ptr };
+            NativeMethods.SendMessage(hwnd, NativeMethods.WM_COPYDATA, _form.Handle, ref cds);
         }
+        finally { Marshal.FreeHGlobal(ptr); }
+    }
+
+    // Keep the tray menu in sync when the engine is paused by its own hotkey.
+    internal void SetPaused(bool paused)
+    {
+        _paused = paused;
+        if (_pauseItem != null) _pauseItem.Text = paused ? "Resume typing watch" : "Pause typing watch";
     }
 
     protected override void OnMainFormClosed(object? sender, EventArgs e)
     {
         try { if (_engine is { HasExited: false }) _engine.Kill(); } catch { }
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
+        try { if (_trayIcon != null) { NativeMethods.DestroyIcon(_trayIcon.Handle); _trayIcon.Dispose(); } } catch { }
         base.OnMainFormClosed(sender, e);
     }
 
@@ -284,10 +296,10 @@ internal sealed class PopupForm : Form
     private CoreWebView2Controller? _ctl;
     private bool _coreReady;
     private bool _parked;
-    private string? _lastResults;
+    private string? _lastResults;   // latest results payload, replayed when the UI reports ready
     private Rectangle _cardRect;      // card bounds inside the window, physical px
     private int _cardRadius;
-    private bool _hasRegion;   // latest results payload, replayed when the UI reports ready
+    private bool _hasRegion;
     private readonly System.Collections.Generic.List<string> _pending = new();
     private Size _contentSize = new(600, 220);
 
@@ -329,9 +341,13 @@ internal sealed class PopupForm : Form
             CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += (_, e) =>
         {
-            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(e.WebMessageAsJson); } catch { return; }
+            using (doc)
+            {
             var ev = doc.RootElement;
-            var kind = ev.GetProperty("event").GetString();
+            if (!ev.TryGetProperty("event", out var kindEl)) return;
+            var kind = kindEl.GetString();
             _ctx.Log(ev.Clone());
             if (kind == "ready" && _lastResults != null)
             {
@@ -357,6 +373,7 @@ internal sealed class PopupForm : Form
             {
                 _ctx.SendToEngine(ev.Clone());
             }
+            }
         };
         core.Navigate("https://promptpocket.local/index.html");
         _coreReady = true;
@@ -376,7 +393,8 @@ internal sealed class PopupForm : Form
         using (doc)
         {
             var ev = doc.RootElement;
-            var kind = ev.GetProperty("event").GetString();
+            if (!ev.TryGetProperty("event", out var kindEl)) return;
+            var kind = kindEl.GetString();
             _ctx.Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> {
                 ["event"] = "engine_event", ["kind"] = kind ?? "", ["t"] = Environment.TickCount64 }));
             switch (kind)
@@ -412,6 +430,8 @@ internal sealed class PopupForm : Form
                     Forward(ev);
                     break;
                 case "ready": _ctx.EngineReady = true; break;
+                case "paused": _ctx.SetPaused(true); break;
+                case "resumed": _ctx.SetPaused(false); break;
                 case "theme": Forward(ev); break;
                 case "quit": Application.Exit(); break;
             }
@@ -479,4 +499,7 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyIcon(IntPtr hIcon);
 }

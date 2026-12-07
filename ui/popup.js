@@ -146,7 +146,7 @@
     var row = e.target.closest ? e.target.closest('.pp-row') : null;
     if (!row) return;
     var it = state.items[+row.dataset.i - 1];
-    if (it) emit({ event: 'pick', id: it.id });
+    if (it && it.id != null) emit({ event: 'pick', id: it.id });
   });
 
   /* ---------- toast ---------- */

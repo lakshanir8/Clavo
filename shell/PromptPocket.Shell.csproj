@@ -9,7 +9,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Clavo</AssemblyName>
-    <RootNamespace>PromptPocket.Shell</RootNamespace>
+    <RootNamespace>Clavo.Shell</RootNamespace>
     <Version>0.1.0</Version>
     <Description>Clavo popup shell (WebView2)</Description>
   </PropertyGroup>

@@ -67,6 +67,32 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### M9 - Production-grade cleanup, pass 1 (Dec 7, 2026) - pushed
+- Line-by-line review of shell/Program.cs (482 lines), ui/popup.js, ui/index.html,
+  ui/popup.css, driver/NotepadDemo/Program.cs, tests and workflows.
+- Bugs fixed:
+  1. Dead command-file fallback in SendToEngine (the engine reads only
+     WM_COPYDATA; the file was written and never read). Removed; a missing
+     engine window now logs one shell_error instead.
+  2. Tray icon leaked its bitmap and HICON. Both are now disposed/destroyed
+     on exit.
+  3. The pick command was built by string concatenation, so a note id
+     containing a quote broke the JSON. Now serialized properly.
+  4. The tray Pause/Resume state desynced when the engine was paused by its
+     own hotkey. The shell now syncs on the engine's paused/resumed events.
+  5. A malformed WebView2 message or an engine line without an "event" key
+     could throw on the UI thread. Both are guarded now.
+  6. Dead Options fields X/Y/Width and their --pos/--width flags removed.
+  7. ui/popup.js: pick emitted without an id guard; fixed.
+  8. Namespace and RootNamespace renamed to Clavo.Shell; CS8618 warning fixed.
+     Build: 0 warnings, 0 errors.
+- Kept deliberately: driver/NotepadDemo (superseded by the real-engine
+  integration test, kept as a harness), TransparencyKey alongside the window
+  region (harmless fallback), engine identifiers (PromptPocketEngine window).
+- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Not proven: paused/resumed sync from the engine's own hotkey (needs the
+  engine to emit those on stdout; asserted only via the tray path), real PC.
+
 ### M8 - Tray icon + right-click menu (Dec 7, 2026) - pushed
 - The shell now has a tray icon (placeholder drawn icon, a real .ico comes with
   the manager milestone). Right-click menu: Pause/Resume typing watch, Quit.
