@@ -21,6 +21,7 @@ try{
     <nav class="mg-tabs" role="tablist">
       <button class="mg-tab on" data-sec="notes" role="tab">Notes</button>
       <button class="mg-tab" data-sec="add" role="tab">Add</button>
+      <button class="mg-tab" data-sec="settings" role="tab">Settings</button>
     </nav>
     <span class="mg-status" id="status"></span>
   </header>
@@ -43,6 +44,35 @@ try{
           <button type="button" class="mg-btn ghost" id="reset">Clear</button>
           <button type="button" class="mg-btn danger" id="delete" hidden>Delete</button>
         </div>
+      </form>
+    </section>
+
+    <section id="sec-settings" class="mg-sec" hidden>
+      <form id="settings-form" autocomplete="off">
+        <label>Theme
+          <select id="s-theme">
+            <option value="auto">Auto (follow system)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label>Suggest after this many characters <input id="s-minchars" type="number" min="1" max="10"></label>
+        <label>Max results <input id="s-maxresults" type="number" min="1" max="10"></label>
+        <label>Trigger mode
+          <select id="s-triggermode">
+            <option value="always">As you type</option>
+            <option value="prefix">Only after trigger prefix</option>
+          </select>
+        </label>
+        <label>Trigger prefix <input id="s-triggerprefix" type="text" maxlength="4"></label>
+        <label>Pause/resume hotkey (AHK syntax, e.g. ^!p) <input id="s-pausehotkey" type="text"></label>
+        <label>Clipboard restore delay (ms) <input id="s-clipboard" type="number" min="0" step="50"></label>
+        <label class="mg-check"><input id="s-skippw" type="checkbox"> Skip password fields</label>
+        <label>Never suggest in these apps (comma separated) <input id="s-exclude" type="text"></label>
+        <div class="mg-actions">
+          <button type="submit" class="mg-btn">Save settings</button>
+        </div>
+        <p class="mg-hint">Settings are written to settings.json and apply the next time Clavo starts.</p>
       </form>
     </section>
   </main>

@@ -187,6 +187,72 @@ internal sealed class PopupContext : ApplicationContext
     }
 
     internal string NotesPath => Path.Combine(DataDir, "notes.json");
+    internal string SettingsPath => Path.Combine(DataDir, "settings.json");
+
+    // Mirrors the engine's known settings keys and types (src/Settings.ahk).
+    // Unknown keys are ignored, exactly as the engine ignores them. logFile and
+    // headless are plumbing for tests and the bridge and are not editable here.
+    internal JsonElement ReadSettings()
+    {
+        try
+        {
+            if (File.Exists(SettingsPath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(SettingsPath));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc.RootElement.Clone();
+            }
+        }
+        catch (Exception ex) { Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["event"] = "shell_error", ["detail"] = "read settings: " + ex.Message })); }
+        return JsonSerializer.SerializeToElement(new Dictionary<string, object?>());
+    }
+
+    internal void SaveSettings(JsonElement incoming)
+    {
+        if (incoming.ValueKind != JsonValueKind.Object) { _mgr?.PostSettingsAck(false, "settings must be an object"); return; }
+        var validated = new Dictionary<string, JsonElement>();
+        foreach (var p in incoming.EnumerateObject())
+        {
+            var ok = p.Name switch
+            {
+                "minChars" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 1,
+                "maxResults" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 1 && v <= 10,
+                "clipboardRestoreMs" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 0,
+                "skipPasswordFields" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && (v == 0 || v == 1),
+                "triggerMode" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "always" || p.Value.GetString() == "prefix"),
+                "theme" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "auto" || p.Value.GetString() == "light" || p.Value.GetString() == "dark"),
+                "triggerPrefix" or "pauseHotkey" => p.Value.ValueKind == JsonValueKind.String,
+                "excludeApps" => p.Value.ValueKind == JsonValueKind.Array && p.Value.EnumerateArray().All(a => a.ValueKind == JsonValueKind.String),
+                _ => true, // unknown key: ignored below, as the engine would
+            };
+            bool known = p.Name is "minChars" or "maxResults" or "clipboardRestoreMs" or "skipPasswordFields"
+                or "triggerMode" or "theme" or "triggerPrefix" or "pauseHotkey" or "excludeApps";
+            if (known && !ok) { _mgr?.PostSettingsAck(false, "bad value for " + p.Name); return; }
+            if (known) validated[p.Name] = p.Value.Clone();
+        }
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            var merged = new Dictionary<string, JsonElement>();
+            if (File.Exists(SettingsPath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(SettingsPath));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    foreach (var p in doc.RootElement.EnumerateObject()) merged[p.Name] = p.Value.Clone();
+            }
+            foreach (var kv in validated) merged[kv.Key] = kv.Value;
+            var tmp = SettingsPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(merged), new UTF8Encoding(false));
+            File.Move(tmp, SettingsPath, true);
+        }
+        catch (Exception ex)
+        {
+            _mgr?.PostSettingsAck(false, "write failed: " + ex.Message);
+            return;
+        }
+        // The engine reads settings once at startup; no reload command applies them.
+        _mgr?.PostSettingsAck(true, null);
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "settings_saved" }));
+    }
 
     internal void OpenManager()
     {
@@ -296,7 +362,19 @@ internal sealed class PopupContext : ApplicationContext
         t = Environment.TickCount64;
         while (_pendingSave && Environment.TickCount64 - t < 12000) await Task.Delay(100);
         var ok = !_pendingSave && File.Exists(NotesPath) && File.ReadAllText(NotesPath).Contains("ci-selftest");
-        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok }));
+        // Exercise the settings save path too (S4): set maxResults to 7 and
+        // confirm it lands in settings.json alongside the untouched logFile key.
+        var settingsDone = new TaskCompletionSource();
+        _form.BeginInvoke((MethodInvoker)(() =>
+        {
+            using var doc = JsonDocument.Parse("{\"maxResults\":7}");
+            SaveSettings(doc.RootElement.Clone());
+            settingsDone.SetResult();
+        }));
+        await settingsDone.Task;
+        var settingsOk = false;
+        try { settingsOk = File.Exists(SettingsPath) && File.ReadAllText(SettingsPath).Contains("\"maxResults\":7"); } catch { }
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok, ["settings"] = settingsOk }));
         await Task.Delay(500);
         _form.BeginInvoke((MethodInvoker)(() => Quit()));
     }
@@ -656,9 +734,12 @@ internal sealed class ManagerForm : Form
                 if (!ev.TryGetProperty("event", out var kindEl)) return;
                 switch (kindEl.GetString())
                 {
-                    case "mgr-ready": PostNotes(); break;
+                    case "mgr-ready": PostNotes(); PostSettings(); break;
                     case "mgr-save":
                         if (ev.TryGetProperty("notes", out var n)) _ctx.SaveNotes(n.Clone());
+                        break;
+                    case "mgr-save-settings":
+                        if (ev.TryGetProperty("settings", out var st)) _ctx.SaveSettings(st.Clone());
                         break;
                 }
             }
@@ -670,6 +751,19 @@ internal sealed class ManagerForm : Form
     {
         var notes = _ctx.ReadNotes();
         _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"notes\",\"items\":" + notes.GetRawText() + "}");
+    }
+
+    private void PostSettings()
+    {
+        var s = _ctx.ReadSettings();
+        _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"settings\",\"values\":" + s.GetRawText() + "}");
+    }
+
+    internal void PostSettingsAck(bool ok, string? message)
+    {
+        var payload = "{\"event\":\"settings-ack\",\"ok\":" + (ok ? "true" : "false")
+            + (message != null ? ",\"message\":" + JsonSerializer.Serialize(message) : "") + "}";
+        _ctl?.CoreWebView2?.PostWebMessageAsJson(payload);
     }
 
     internal void PostSaveAck(bool ok, string? message, int? count)

@@ -1,6 +1,7 @@
 /* Clavo manager: list, add, edit, delete notes.
- * Bridge: UI -> shell {"event":"mgr-ready"} | {"event":"mgr-save","notes":[...]}
+ * Bridge: UI -> shell {"event":"mgr-ready"} | {"event":"mgr-save","notes":[...]} | {"event":"mgr-save-settings","settings":{...}}
  *         shell -> UI {"event":"notes","items":[...]} | {"event":"save-ack","ok":bool,"message":?}
+ *                   | {"event":"settings","values":{...}} | {"event":"settings-ack","ok":bool,"message":?}
  * The shell owns notes.json and asks the engine to reload; SQLite swap later
  * changes only the shell side. */
 (function () {
@@ -20,8 +21,9 @@
   document.querySelectorAll('.mg-tab').forEach(function (tab) {
     tab.addEventListener('click', function () {
       document.querySelectorAll('.mg-tab').forEach(function (t) { t.classList.toggle('on', t === tab); });
-      document.getElementById('sec-notes').hidden = tab.dataset.sec !== 'notes';
-      document.getElementById('sec-add').hidden = tab.dataset.sec !== 'add';
+      ['notes', 'add', 'settings'].forEach(function (sec) {
+        document.getElementById('sec-' + sec).hidden = tab.dataset.sec !== sec;
+      });
       if (tab.dataset.sec === 'add' && !document.getElementById('f-id').value) form.reset();
     });
   });
@@ -96,11 +98,46 @@
     saveAll(notes.filter(function (n) { return n.id !== id; }));
   });
 
+  var sForm = document.getElementById('settings-form');
+
+  function fillSettings(v) {
+    v = v || {};
+    document.getElementById('s-theme').value = v.theme || 'auto';
+    document.getElementById('s-minchars').value = v.minChars != null ? v.minChars : 2;
+    document.getElementById('s-maxresults').value = v.maxResults != null ? v.maxResults : 5;
+    document.getElementById('s-triggermode').value = v.triggerMode || 'always';
+    document.getElementById('s-triggerprefix').value = v.triggerPrefix != null ? v.triggerPrefix : ';';
+    document.getElementById('s-pausehotkey').value = v.pauseHotkey || '';
+    document.getElementById('s-clipboard').value = v.clipboardRestoreMs != null ? v.clipboardRestoreMs : 450;
+    document.getElementById('s-skippw').checked = (v.skipPasswordFields == null ? 1 : v.skipPasswordFields) ? true : false;
+    document.getElementById('s-exclude').value = (v.excludeApps || []).join(', ');
+  }
+
+  sForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    say('Saving settings...');
+    emit({ event: 'mgr-save-settings', settings: {
+      theme: document.getElementById('s-theme').value,
+      minChars: Number(document.getElementById('s-minchars').value),
+      maxResults: Number(document.getElementById('s-maxresults').value),
+      triggerMode: document.getElementById('s-triggermode').value,
+      triggerPrefix: document.getElementById('s-triggerprefix').value,
+      pauseHotkey: document.getElementById('s-pausehotkey').value.trim(),
+      clipboardRestoreMs: Number(document.getElementById('s-clipboard').value),
+      skipPasswordFields: document.getElementById('s-skippw').checked ? 1 : 0,
+      excludeApps: csv(document.getElementById('s-exclude').value)
+    } });
+  });
+
   if (host) {
     host.addEventListener('message', function (e) {
       var d = e.data;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { return; } }
       if (d.event === 'notes') { notes = Array.isArray(d.items) ? d.items : []; render(); }
+      else if (d.event === 'settings') { fillSettings(d.values); }
+      else if (d.event === 'settings-ack') {
+        say(d.ok ? 'Settings saved. They apply the next time Clavo starts.' : 'Settings not saved: ' + (d.message || 'unknown error'));
+      }
       else if (d.event === 'save-ack') {
         if (d.ok) { say('Saved. Engine reloaded ' + (d.notes != null ? d.notes + ' notes' : '') + '.'); form.reset(); document.getElementById('f-id').value = ''; document.getElementById('delete').hidden = true; }
         else say('Save failed: ' + (d.message || 'unknown error'));

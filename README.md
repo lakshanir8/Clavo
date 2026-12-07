@@ -67,6 +67,22 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### M11 - Settings section (S4) (Dec 7, 2026) - pushed
+- The manager gains a Settings tab: theme, suggest-after characters, max
+  results, trigger mode/prefix, pause hotkey, clipboard restore delay, skip
+  password fields, excluded apps. The shell validates each value against the
+  engine's keys and types (src/Settings.ahk), merges into settings.json
+  atomically (unknown and plumbing keys like logFile/headless are preserved
+  and never editable here), and acks the UI.
+- The engine reads settings once at startup and its reload command only
+  reloads notes, so the UI states that settings apply on the next Clavo start.
+  (Having reload also apply settings is engine-side work.)
+- CI: --selftest-mgr now also saves maxResults:7 through the real settings
+  path and the job asserts "settings":true in the shell log.
+- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Not proven: the settings form's look and interaction on a real PC; the
+  engine applying changed settings without a restart.
+
 ### M10 - Manager window "Open Clavo" (S2) (Dec 7, 2026) - pushed
 - A normal window (closable, not topmost) hosting ui/manager.html in the
   Cadence design language. Opens from the tray menu "Open Clavo" and from the
