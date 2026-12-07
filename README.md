@@ -83,7 +83,11 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   saves a ci-selftest note through the real save path, and the job asserts the
   engine log shows reloaded and the shell log shows saved. Frames mgr_*.png
   uploaded.
-- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Proven: CI run 47780794727 on lakshanir8/Clavo - engine log shows reloaded
+  (notes 4 to 5), shell log shows mgr_selftest opened/saved true, and the
+  captured frames show the manager rendering the refreshed 5-note list.
+  (First M10 run 47779634899 failed on a race in the selftest itself - it
+  polled the save flag before the UI-thread save started; fixed in 77ee455.)
 - Not proven: visual look of the manager on a real PC, the popup footer Open
   button click (the CI drives the shell path directly), Settings section (S4).
 
@@ -109,7 +113,8 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 - Kept deliberately: driver/NotepadDemo (superseded by the real-engine
   integration test, kept as a harness), TransparencyKey alongside the window
   region (harmless fallback), engine identifiers (PromptPocketEngine window).
-- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Proven: CI run 47779100534 on lakshanir8/Clavo (unit, Notepad integration,
+  tray selftest all green).
 - Not proven: paused/resumed sync from the engine's own hotkey (needs the
   engine to emit those on stdout; asserted only via the tray path), real PC.
 
