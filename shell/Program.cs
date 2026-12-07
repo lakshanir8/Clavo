@@ -69,7 +69,7 @@ internal sealed class PopupContext : ApplicationContext
     private ToolStripMenuItem? _pauseItem;
     private bool _engineWindowMissLogged;
     private ManagerForm? _mgr;
-    private bool _pendingSave;
+    private volatile bool _pendingSave;
     internal volatile bool EngineReady;
     private bool _paused;
 
@@ -275,7 +275,11 @@ internal sealed class PopupContext : ApplicationContext
         _form.BeginInvoke((MethodInvoker)(() => { OpenManager(); opened.SetResult(); }));
         await opened.Task;
         await Task.Delay(4000); // let the manager page load
-        var saved = new TaskCompletionSource<bool>();
+        // SaveNotes runs on the UI thread; wait for it to finish (it sets
+        // _pendingSave) before polling for the engine's reload ack, otherwise
+        // the loop below sees _pendingSave==false and exits before the save
+        // even starts.
+        var saved = new TaskCompletionSource();
         _form.BeginInvoke((MethodInvoker)(() =>
         {
             var notes = ReadNotes();
@@ -286,7 +290,9 @@ internal sealed class PopupContext : ApplicationContext
             using var extra = JsonDocument.Parse("{\"id\":\"ci-selftest\",\"title\":\"CI selftest note\",\"text\":\"pasted by the ci selftest\",\"tags\":[\"ci\"],\"apps\":[]}");
             list.Add(extra.RootElement.Clone());
             SaveNotes(JsonSerializer.SerializeToElement(list));
+            saved.SetResult();
         }));
+        await saved.Task;
         t = Environment.TickCount64;
         while (_pendingSave && Environment.TickCount64 - t < 12000) await Task.Delay(100);
         var ok = !_pendingSave && File.Exists(NotesPath) && File.ReadAllText(NotesPath).Contains("ci-selftest");
