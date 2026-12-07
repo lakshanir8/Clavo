@@ -522,7 +522,13 @@ internal sealed class PopupContext : ApplicationContext
         {
             string? line;
             while ((line = await _engine.StandardOutput.ReadLineAsync()) != null)
-                _form.BeginInvoke((MethodInvoker)(() => _form.HandleEngineLine(line)));
+            {
+                // Copy before BeginInvoke: the closure captures the variable,
+                // not the value - without the copy a fast second line
+                // overwrites the first before the UI thread runs it.
+                var l = line;
+                _form.BeginInvoke((MethodInvoker)(() => _form.HandleEngineLine(l)));
+            }
         });
     }
 
