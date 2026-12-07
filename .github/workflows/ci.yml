@@ -99,7 +99,7 @@ jobs:
           Copy-Item $env:TEMP\pp-mgr\shell-events.ndjson mgr-shell-events.ndjson -ErrorAction SilentlyContinue
           $ev = Get-Content $env:TEMP\pp-mgr\events.log -Raw
           $sh = Get-Content $env:TEMP\pp-mgr\shell-events.ndjson -Raw
-          $ok = ($sh -match '"event":"mgr_selftest"') -and ($sh -match '"saved":true') -and ($sh -match '"settings":true') -and ($ev -match '"event":"reloaded"')
+          $ok = ($sh -match '"event":"mgr_selftest"') -and ($sh -match '"saved":true') -and ($sh -match '"settings":true') -and ($sh -match '"export":true') -and ($sh -match '"import":true') -and ($ev -match '"event":"reloaded"')
           if (-not $ok) { Write-Host "MGR SELFTEST FAILED"; exit 1 }
           Write-Host "manager selftest ok"
 

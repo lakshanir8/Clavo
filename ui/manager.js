@@ -80,43 +80,15 @@
   filterEl.addEventListener('input', render);
   sortEl.addEventListener('change', render);
 
+  // Export/import run through the engine (it owns the notes store); the shell
+  // shows the file dialogs and the engine acks with file-ack.
   document.getElementById('export').addEventListener('click', function () {
-    var blob = new Blob([JSON.stringify({ version: 1, notes: notes }, null, 2)], { type: 'application/json' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'clavo-notes.json';
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
-    say('Exported ' + notes.length + ' notes.');
+    say('Choose where to export...');
+    emit({ event: 'mgr-export' });
   });
-
-  var importFile = document.getElementById('import-file');
-  document.getElementById('import').addEventListener('click', function () { importFile.click(); });
-  importFile.addEventListener('change', function () {
-    var f = importFile.files && importFile.files[0];
-    importFile.value = '';
-    if (!f) return;
-    var r = new FileReader();
-    r.onload = function () {
-      var doc;
-      try { doc = JSON.parse(String(r.result)); } catch (err) { say('Import failed: not valid JSON'); return; }
-      var incoming = Array.isArray(doc) ? doc : (doc && Array.isArray(doc.notes) ? doc.notes : null);
-      if (!incoming) { say('Import failed: expected {"notes":[...]}'); return; }
-      var clean = incoming.filter(function (n) { return n && typeof n.id === 'string' && typeof n.text === 'string'; });
-      var dropped = incoming.length - clean.length;
-      var byId = {};
-      notes.forEach(function (n) { byId[n.id] = n; });
-      clean.forEach(function (n) {
-        byId[n.id] = { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text,
-                       tags: Array.isArray(n.tags) ? n.tags.filter(function (t) { return typeof t === 'string'; }) : [],
-                       apps: Array.isArray(n.apps) ? n.apps.filter(function (a) { return typeof a === 'string'; }) : [] };
-      });
-      var next = notes.map(function (n) { return byId[n.id]; });
-      clean.forEach(function (n) { if (!notes.some(function (x) { return x.id === n.id; })) next.push(byId[n.id]); });
-      saveAll(next);
-      say('Imported ' + clean.length + ' notes' + (dropped ? ' (' + dropped + ' invalid skipped)' : '') + '. Saving...');
-    };
-    r.readAsText(f);
+  document.getElementById('import').addEventListener('click', function () {
+    say('Choose a notes file to import...');
+    emit({ event: 'mgr-import' });
   });
 
   function csv(v) { return v.split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
@@ -197,7 +169,11 @@
       if (d.event === 'notes') { notes = Array.isArray(d.items) ? d.items : []; render(); }
       else if (d.event === 'settings') { fillSettings(d.values); }
       else if (d.event === 'settings-ack') {
-        say(d.ok ? 'Settings saved. They apply the next time Clavo starts.' : 'Settings not saved: ' + (d.message || 'unknown error'));
+        say(d.ok ? 'Settings saved and applied.' : 'Settings not saved: ' + (d.message || 'unknown error'));
+      }
+      else if (d.event === 'file-ack') {
+        if (d.op === 'export') say(d.ok ? 'Exported ' + (d.count != null ? d.count : notes.length) + ' notes.' : 'Export failed: ' + (d.message || 'unknown error'));
+        else if (d.op === 'import') say(d.ok ? 'Imported ' + (d.added || 0) + ' notes' + (d.skipped ? ' (' + d.skipped + ' already existed)' : '') + '.' : 'Import failed: ' + (d.message || 'unknown error'));
       }
       else if (d.event === 'save-ack') {
         if (d.ok) { say('Saved. Engine reloaded ' + (d.notes != null ? d.notes + ' notes' : '') + '.'); form.reset(); document.getElementById('f-id').value = ''; document.getElementById('delete').hidden = true; document.getElementById('duplicate').hidden = true; }

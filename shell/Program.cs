@@ -70,6 +70,8 @@ internal sealed class PopupContext : ApplicationContext
     private bool _engineWindowMissLogged;
     private ManagerForm? _mgr;
     private volatile bool _pendingSave;
+    private volatile bool _pendingSettings;
+    private volatile string? _pendingFileOp;
     internal volatile bool EngineReady;
     private bool _paused;
 
@@ -249,9 +251,61 @@ internal sealed class PopupContext : ApplicationContext
             _mgr?.PostSettingsAck(false, "write failed: " + ex.Message);
             return;
         }
-        // The engine reads settings once at startup; no reload command applies them.
-        _mgr?.PostSettingsAck(true, null);
-        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "settings_saved" }));
+        // The engine re-reads settings.json and applies the runtime keys now
+        // (reload-settings); the ack arrives as its settings-reloaded event.
+        _pendingSettings = true;
+        using var doc2 = JsonDocument.Parse("{\"event\":\"reload-settings\"}");
+        SendToEngine(doc2.RootElement.Clone());
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "settings_written" }));
+    }
+
+    internal void EngineSettingsAck(string kind, JsonElement ev)
+    {
+        if (!_pendingSettings) return;
+        _pendingSettings = false;
+        if (kind == "settings-reloaded")
+        {
+            _mgr?.PostSettingsAck(true, null);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "settings_saved" }));
+        }
+        else
+        {
+            var msg = ev.TryGetProperty("message", out var m) ? m.GetString() : "engine error";
+            _mgr?.PostSettingsAck(false, msg);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "settings_failed" }));
+        }
+    }
+
+    // Export/import run through the engine (it owns the store); the ack is its
+    // file-ack event: op export {ok,count} / op import {ok,added,skipped}.
+    internal void ExportNotes(string path)
+    {
+        _pendingFileOp = "export";
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new { @event = "export-notes", path }));
+        SendToEngine(doc.RootElement.Clone());
+    }
+
+    internal void ImportNotes(string path)
+    {
+        _pendingFileOp = "import";
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new { @event = "import-notes", path }));
+        SendToEngine(doc.RootElement.Clone());
+    }
+
+    internal void EngineFileAck(JsonElement ev)
+    {
+        var op = ev.TryGetProperty("op", out var o) ? o.GetString() ?? "" : "";
+        var ok = ev.TryGetProperty("ok", out var k) && k.ValueKind == JsonValueKind.Number && k.GetInt32() == 1;
+        int? count = ev.TryGetProperty("count", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : null;
+        int? added = ev.TryGetProperty("added", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt32() : null;
+        int? skipped = ev.TryGetProperty("skipped", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : null;
+        var error = ev.TryGetProperty("error", out var e) ? e.GetString() : null;
+        _pendingFileOp = null;
+        _mgr?.PostFileAck(op, ok, count, added, skipped, error);
+        if (op == "import" && ok) _mgr?.PostNotes();
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object?> {
+            ["event"] = "manager", ["action"] = op == "import" ? "imported" : "exported",
+            ["ok"] = ok, ["count"] = count, ["added"] = added, ["skipped"] = skipped }));
     }
 
     internal void OpenManager()
@@ -376,9 +430,26 @@ internal sealed class PopupContext : ApplicationContext
             settingsDone.SetResult();
         }));
         await settingsDone.Task;
+        t = Environment.TickCount64;
+        while (_pendingSettings && Environment.TickCount64 - t < 12000) await Task.Delay(100);
         var settingsOk = false;
-        try { settingsOk = File.Exists(SettingsPath) && File.ReadAllText(SettingsPath).Contains("\"maxResults\":7"); } catch { }
-        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok, ["settings"] = settingsOk }));
+        try { settingsOk = !_pendingSettings && File.Exists(SettingsPath) && File.ReadAllText(SettingsPath).Contains("\"maxResults\":7"); } catch { }
+        // Exercise the engine's export-notes/import-notes round trip.
+        var exportPath = Path.Combine(DataDir, "ci-export.json");
+        var opDone = new TaskCompletionSource();
+        _form.BeginInvoke((MethodInvoker)(() => { ExportNotes(exportPath); opDone.SetResult(); }));
+        await opDone.Task;
+        t = Environment.TickCount64;
+        while (_pendingFileOp != null && Environment.TickCount64 - t < 12000) await Task.Delay(100);
+        var exportOk = false;
+        try { exportOk = _pendingFileOp == null && File.Exists(exportPath) && File.ReadAllText(exportPath).Contains("ci-selftest"); } catch { }
+        opDone = new TaskCompletionSource();
+        _form.BeginInvoke((MethodInvoker)(() => { ImportNotes(exportPath); opDone.SetResult(); }));
+        await opDone.Task;
+        t = Environment.TickCount64;
+        while (_pendingFileOp != null && Environment.TickCount64 - t < 12000) await Task.Delay(100);
+        var importOk = _pendingFileOp == null; // same ids: all skipped, ack ok
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok, ["settings"] = settingsOk, ["export"] = exportOk, ["import"] = importOk }));
         // Show the Help tab before quitting so the captured frames prove it renders.
         _form.BeginInvoke((MethodInvoker)(() => ManagerNavigate("#help")));
         await Task.Delay(1200);
@@ -427,6 +498,9 @@ internal sealed class PopupContext : ApplicationContext
             "nav" => "{\"cmd\":\"nav\",\"index\":" + ev.GetProperty("index").GetInt32() + "}",
             "close" => "{\"cmd\":\"close\"}",
             "reload" => "{\"cmd\":\"reload\"}",
+            "reload-settings" => "{\"cmd\":\"reload-settings\"}",
+            "export-notes" => JsonSerializer.Serialize(new { cmd = "export-notes", path = ev.GetProperty("path").GetString() }),
+            "import-notes" => JsonSerializer.Serialize(new { cmd = "import-notes", path = ev.GetProperty("path").GetString() }),
             "pause" => "{\"cmd\":\"pause\"}",
             "resume" => "{\"cmd\":\"resume\"}",
             "quit" => "{\"cmd\":\"quit\"}",
@@ -659,7 +733,9 @@ internal sealed class PopupForm : Form
                 case "paused": _ctx.SetPaused(true); break;
                 case "resumed": _ctx.SetPaused(false); break;
                 case "reloaded": _ctx.EngineAck("reloaded", ev); break;
-                case "error": _ctx.EngineAck("error", ev); break;
+                case "settings-reloaded": _ctx.EngineSettingsAck("settings-reloaded", ev); break;
+                case "file-ack": _ctx.EngineFileAck(ev); break;
+                case "error": _ctx.EngineAck("error", ev); _ctx.EngineSettingsAck("error", ev); break;
                 case "theme": Forward(ev); break;
                 case "quit": Application.Exit(); break;
             }
@@ -748,6 +824,8 @@ internal sealed class ManagerForm : Form
                     case "mgr-save-settings":
                         if (ev.TryGetProperty("settings", out var st)) _ctx.SaveSettings(st.Clone());
                         break;
+                    case "mgr-export": ExportWithDialog(); break;
+                    case "mgr-import": ImportWithDialog(); break;
                 }
             }
         };
@@ -761,10 +839,32 @@ internal sealed class ManagerForm : Form
         _ctl?.CoreWebView2?.Navigate("https://clavo.local/manager.html?r=" + Environment.TickCount64 + fragment);
     }
 
-    private void PostNotes()
+    internal void PostNotes()
     {
         var notes = _ctx.ReadNotes();
         _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"notes\",\"items\":" + notes.GetRawText() + "}");
+    }
+
+    private void ExportWithDialog()
+    {
+        using var dlg = new SaveFileDialog { Filter = "JSON files (*.json)|*.json", FileName = "clavo-notes.json", Title = "Export notes" };
+        if (dlg.ShowDialog(this) == DialogResult.OK) _ctx.ExportNotes(dlg.FileName);
+    }
+
+    private void ImportWithDialog()
+    {
+        using var dlg = new OpenFileDialog { Filter = "JSON files (*.json)|*.json", Title = "Import notes" };
+        if (dlg.ShowDialog(this) == DialogResult.OK) _ctx.ImportNotes(dlg.FileName);
+    }
+
+    internal void PostFileAck(string op, bool ok, int? count, int? added, int? skipped, string? error)
+    {
+        var payload = "{\"event\":\"file-ack\",\"op\":" + JsonSerializer.Serialize(op) + ",\"ok\":" + (ok ? "true" : "false")
+            + (count != null ? ",\"count\":" + count : "")
+            + (added != null ? ",\"added\":" + added : "")
+            + (skipped != null ? ",\"skipped\":" + skipped : "")
+            + (error != null ? ",\"message\":" + JsonSerializer.Serialize(error) : "") + "}";
+        _ctl?.CoreWebView2?.PostWebMessageAsJson(payload);
     }
 
     private void PostSettings()

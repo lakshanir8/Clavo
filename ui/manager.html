@@ -38,7 +38,6 @@ try{
         </select>
         <button type="button" class="mg-btn ghost" id="export">Export</button>
         <button type="button" class="mg-btn ghost" id="import">Import</button>
-        <input id="import-file" type="file" accept=".json,application/json" hidden>
       </div>
       <div class="mg-list" id="list"></div>
     </section>
@@ -84,7 +83,7 @@ try{
         <div class="mg-actions">
           <button type="submit" class="mg-btn">Save settings</button>
         </div>
-        <p class="mg-hint">Settings are written to settings.json and apply the next time Clavo starts.</p>
+        <p class="mg-hint">Settings apply as soon as they are saved. The popup's own theme and row count fully apply the next time Clavo starts.</p>
       </form>
     </section>
 
@@ -96,7 +95,7 @@ try{
       <p><b>As you type</b> (default): suggestions appear once you have typed the "suggest after" number of characters. <b>Only after trigger prefix</b>: suggestions appear only after you type the prefix (default ;) followed by your search.</p>
 
       <h2>Managing notes</h2>
-      <p>Everything on this page edits your notes directly: filter, click a note to edit or delete it, duplicate it, or add a new one. Export downloads all notes as a JSON file (your backup); Import loads such a file back - notes with the same id are replaced, others are added. Notes live in %APPDATA%\PromptPocket\notes.json and never leave your PC.</p>
+      <p>Everything on this page edits your notes directly: filter, click a note to edit or delete it, duplicate it, or add a new one. Export saves all notes to a JSON file you choose (your backup); Import loads such a file back - notes whose id already exists are skipped. Notes live in %APPDATA%\PromptPocket\notes.json and never leave your PC.</p>
 
       <h2>Shortcuts</h2>
       <p>Pause or resume typing watch from the tray menu, or with the pause hotkey (default Ctrl+Alt+P, changeable in Settings). The tray menu also opens this window and quits Clavo.</p>
