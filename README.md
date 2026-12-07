@@ -358,3 +358,11 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 Tempo mascot and the Cadence design language come from
 [Cadence](https://github.com/ashwingopalsamy/Cadence) (Apache-2.0). Fonts:
 Inter, Nunito, Geist Mono (all OFL). Icons: Lucide (ISC). See NOTICE.
+
+### Team
+
+By creator name &
+
+### AI Teammates
+
+Beyond the two human members, we work with AI teammates for development, research, and content.
