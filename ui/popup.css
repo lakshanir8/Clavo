@@ -96,7 +96,6 @@ body{
   border-radius:99px; padding:2px 8px; white-space:nowrap;
 }
 .pp-empty{padding:26px 0 22px; text-align:center; color:var(--ink-3); font-size:13px}
-.pp-empty > svg{width:20px; height:20px; margin-bottom:6px; opacity:.7}
 
 /* footer */
 .pp-foot{

@@ -1,9 +1,11 @@
-/* Clavo manager: list, add, edit, delete notes.
+/* Clavo manager: list, add, edit, delete notes, settings, import/export, help.
  * Bridge: UI -> shell {"event":"mgr-ready"} | {"event":"mgr-save","notes":[...]} | {"event":"mgr-save-settings","settings":{...}}
+ *                   | {"event":"mgr-export"} | {"event":"mgr-import"}
  *         shell -> UI {"event":"notes","items":[...]} | {"event":"save-ack","ok":bool,"message":?}
  *                   | {"event":"settings","values":{...}} | {"event":"settings-ack","ok":bool,"message":?}
- * The shell owns notes.json and asks the engine to reload; SQLite swap later
- * changes only the shell side. */
+ *                   | {"event":"file-ack","op":"export|import","ok":bool,"count"?,"added"?,"skipped"?,"message"?}
+ * The engine owns the notes store (notes.db, SQLite); the shell relays whole-list
+ * saves as add/update/delete commands and shows the file dialogs. */
 (function () {
   'use strict';
   var host = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
@@ -120,6 +122,7 @@
   document.getElementById('delete').addEventListener('click', function () {
     var id = document.getElementById('f-id').value;
     if (!id) return;
+    if (!confirm('Delete this note? This cannot be undone.')) return;
     saveAll(notes.filter(function (n) { return n.id !== id; }));
   });
   document.getElementById('duplicate').addEventListener('click', function () {

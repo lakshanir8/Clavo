@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var MAX_ROWS = 5;
+  var MAX_ROWS = 10;  // engine clamps maxResults to 1..10; never hide a returned row
   var state = { items: [], query: '', selected: 1, visible: false };
 
   var list = document.getElementById('list');

@@ -78,6 +78,31 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### Pass 2 - cleanup remainder, demo video refreshed (Dec 7, 2026) - pushed
+- Line-by-line review of the remaining UI files: popup.js, index.html,
+  popup.css, manager.js, manager.css, tempo-bridge.js (vendored bundle,
+  NOTICE-covered).
+- Bugs found and fixed:
+  - popup.js capped the list at 5 rows while the engine can return up to 10
+    (settings maxResults 1..10) - rows 6+ were invisible. MAX_ROWS now 10.
+  - manager.css used Cadence-demo token names that popup.css never defines
+    (--paper, --ink-1, --font-display). Body background silently fell back to
+    light even in dark theme; brand font silently inherited. Mapped to the
+    real tokens (--canvas, --ink, --font-round).
+  - manager Delete button sent a hard delete-note with no confirmation; now
+    asks "This cannot be undone" first.
+  - manager.js header comment still described the pre-M13 notes.json design.
+  - popup.css: one dead selector removed.
+- demo-video.yml and the ci.yml e2e step now record with a fixed -t and let
+  ffmpeg exit on its own (the old force-kill corrupted raw.mp4's header -
+  run 47782858910). Engine-only e2e step restored to ci.yml.
+- Proven: CI run 47784847914 green (unit, CLI smoke, engine-only e2e,
+  Notepad integration, tray selftest); demo-video run 47784847937 green,
+  promptpocket-demo.mp4 verified frame by frame (popup beats, paste into
+  Notepad, manager window with tabs and notes).
+- Not proven: the manager window paints blank for ~2s on open on the CI
+  runner while WebView2 initializes; real keyboard session.
+
 ### M13 - Engine contract wired into the manager (Dec 7, 2026) - pushed
 - Merged plan-a-engine 85b7df8 (SQLite store, reload-settings, export/import
   notes) into plan-ab. Conflicts resolved: ci.yml rebuilt as a deliberate
