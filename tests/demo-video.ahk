@@ -78,7 +78,16 @@ Mark('beat4-esc')
 Send("{Esc}")                     ; dismiss without pasting
 Sleep(1500)
 
-Mark('done')
+Mark('beat5-mgr')
 try ProcessClose("notepad.exe")
 try ProcessClose(shellPid)
+Sleep(1000)
+try ProcessClose(WinGetPID("PromptPocketEngine"))   ; orphan engine 1 holds the command window name
+Sleep(500)
+mgrCmd := '"' shell '" --selftest-mgr --log "' data '\mgr-shell-events.ndjson" --engine "' ahk '" --engine-args "' root '\PromptPocket.ahk --headless --data ' data '"'
+Run(mgrCmd, , , &mgrPid)          ; real manager: notes list, save ack, Help tab
+ProcessWaitClose(mgrPid, 40)
+Sleep(600)
+
+Mark('done')
 ExitApp(0)

@@ -82,7 +82,11 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   so the captured frames prove the Help section renders.
 - Bug found in pass 2 and fixed: the filter box had no event listener at all -
   typing in it never filtered the list (broken since M10).
-- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Proven: CI run 47782371528 on lakshanir8/Clavo - mgr_selftest
+  opened/saved/settings all true; frames show the four tabs, the toolbar
+  (filter, sort, Export, Import) and the settings-saved status. (The #help
+  end-frame needed a cache-busting query - a fragment-only navigation does
+  not re-run the page script; fixed when the demo video lands.)
 - Not proven: export download dialog and import file picker on a real PC
   (WebView2 dialogs; CI saves through the shell path), Help/Settings tab look
   on a real PC.

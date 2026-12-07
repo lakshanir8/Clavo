@@ -756,7 +756,9 @@ internal sealed class ManagerForm : Form
 
     internal void NavigateTo(string fragment)
     {
-        _ctl?.CoreWebView2?.Navigate("https://clavo.local/manager.html" + fragment);
+        // A fragment-only change is a same-document navigation and would not
+        // re-run the page's initial-tab script, so bust it with a query.
+        _ctl?.CoreWebView2?.Navigate("https://clavo.local/manager.html?r=" + Environment.TickCount64 + fragment);
     }
 
     private void PostNotes()
