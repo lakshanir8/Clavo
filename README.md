@@ -97,7 +97,14 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 - CI: mgr selftest now asserts saved/settings/export/import all true plus
   engine reloaded; export round trip checks the exported file really contains
   the ci-selftest note, then imports it back (all ids skipped).
-- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Proven: CI run 47784484201 on lakshanir8/Clavo - mgr selftest
+  opened/saved/settings/export/import all true; shell log shows note-ack,
+  settings_saved, exported count:5, imported added:0 skipped:5; engine unit
+  tests, 10k-note speed check, CLI smoke, Notepad integration and tray
+  selftest all green. (First M13 run 47783751253 went red on a shell stdout
+  reader bug: the BeginInvoke closure captured the loop variable, so two
+  back-to-back engine lines lost the first and duplicated the second -
+  note-ack and settings-reloaded never landed. Fixed in 22648ef.)
 - Not proven: list-notes/add/update/delete under a real keyboard session,
   file dialogs on a real PC, SmartScreen.
 

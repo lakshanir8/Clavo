@@ -53,6 +53,19 @@ jobs:
           Get-Content $env:RUNNER_TEMP\ppsmoke\engine-error.log -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      - name: Engine-only e2e (Notepad + real keys) with screen recording
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress | Select-Object -Last 1
+          $rec = Start-Process ffmpeg -ArgumentList "-nostdin","-y","-t","75","-f","gdigrab","-framerate","10","-i","desktop","-pix_fmt","yuv420p","-movflags","frag_keyframe+empty_moov","e2e.mp4" -PassThru -RedirectStandardError ffmpeg.log
+          Start-Sleep 2
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "tests\e2e.ahk","$PWD\ahk\AutoHotkey64.exe" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill() }
+          if (-not $rec.WaitForExit(80000)) { Stop-Process -Id $rec.Id -ErrorAction SilentlyContinue; $rec.WaitForExit(15000) }
+          New-Item -ItemType Directory -Force e2e-data | Out-Null; Copy-Item "$env:TEMP\pp-e2e\*" e2e-data -ErrorAction SilentlyContinue
+          if (Test-Path tests\e2e-results.txt) { Get-Content tests\e2e-results.txt }
+          exit $p.ExitCode
+
       - name: Publish shell
         run: |
           dotnet publish shell/PromptPocket.Shell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
@@ -139,6 +152,9 @@ jobs:
             tests/unit-results.txt
             smoke.out.txt
             smoke.err.txt
+            e2e.mp4
+            ffmpeg.log
+            e2e-data/
             engine-events.log
             shell-events.ndjson
             tray-events.log
