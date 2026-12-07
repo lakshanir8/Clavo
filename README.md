@@ -67,6 +67,26 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### M10 - Manager window "Open Clavo" (S2) (Dec 7, 2026) - pushed
+- A normal window (closable, not topmost) hosting ui/manager.html in the
+  Cadence design language. Opens from the tray menu "Open Clavo" and from the
+  popup footer's new "Open" button. Sections: Notes (filter, click to edit,
+  delete) and Add (title, text, tags, per-app limit).
+- v1 data flow: the shell owns notes.json - validates every note (string id +
+  text), writes atomically (temp file then replace), sends the engine
+  {"cmd":"reload"}, and forwards the engine's reloaded/error event back to the
+  manager as a save ack. When the SQLite store lands (engine side), only this
+  data layer swaps.
+- The tray icon now draws a C (it still drew a P after the rename) and the exe
+  has a real multi-size clavo.ico.
+- CI: --selftest-mgr opens the real manager window against the real engine,
+  saves a ci-selftest note through the real save path, and the job asserts the
+  engine log shows reloaded and the shell log shows saved. Frames mgr_*.png
+  uploaded.
+- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Not proven: visual look of the manager on a real PC, the popup footer Open
+  button click (the CI drives the shell path directly), Settings section (S4).
+
 ### M9 - Production-grade cleanup, pass 1 (Dec 7, 2026) - pushed
 - Line-by-line review of shell/Program.cs (482 lines), ui/popup.js, ui/index.html,
   ui/popup.css, driver/NotepadDemo/Program.cs, tests and workflows.

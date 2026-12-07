@@ -29,6 +29,7 @@ internal sealed class Options
 {
     public bool Demo;
     public bool SelfTestTray;
+    public bool SelfTestMgr;
     public string? EnginePath;
     public string EngineArgs = "--headless";
     public string UiDir = "";
@@ -47,6 +48,7 @@ internal sealed class Options
                 case "--ui": o.UiDir = Path.GetFullPath(args[++i]); break;
                 case "--log": o.LogPath = args[++i]; break;
                 case "--selftest-tray": o.SelfTestTray = true; break;
+                case "--selftest-mgr": o.SelfTestMgr = true; break;
             }
         }
         return o;
@@ -66,6 +68,8 @@ internal sealed class PopupContext : ApplicationContext
     private Icon? _trayIcon;
     private ToolStripMenuItem? _pauseItem;
     private bool _engineWindowMissLogged;
+    private ManagerForm? _mgr;
+    private bool _pendingSave;
     internal volatile bool EngineReady;
     private bool _paused;
 
@@ -80,6 +84,7 @@ internal sealed class PopupContext : ApplicationContext
         InitTray();
         if (opt.Demo) StartDemo(); else StartEngine();
         if (opt.SelfTestTray) _ = Task.Run(SelfTestTray);
+        if (opt.SelfTestMgr) _ = Task.Run(SelfTestMgr);
     }
 
     internal void Log(JsonElement ev)
@@ -97,8 +102,11 @@ internal sealed class PopupContext : ApplicationContext
     private void InitTray()
     {
         var menu = new ContextMenuStrip();
+        var openItem = new ToolStripMenuItem("Open Clavo", null, (_, _) => OpenManager());
         _pauseItem = new ToolStripMenuItem("Pause typing watch", null, (_, _) => TogglePause());
         var quitItem = new ToolStripMenuItem("Quit Clavo", null, (_, _) => Quit());
+        menu.Items.Add(openItem);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(quitItem);
@@ -108,7 +116,7 @@ internal sealed class PopupContext : ApplicationContext
 
     private static Icon MakeIcon()
     {
-        // Placeholder: orange rounded square with a P. Real .ico comes with the manager milestone.
+        // Orange rounded square with a C, matching clavo.ico.
         var bmp = new Bitmap(32, 32);
         using (var g = System.Drawing.Graphics.FromImage(bmp))
         {
@@ -116,7 +124,7 @@ internal sealed class PopupContext : ApplicationContext
             using var brush = new SolidBrush(Color.FromArgb(196, 66, 27));
             g.FillRectangle(brush, 2, 2, 28, 28);
             using var font = new Font("Segoe UI", 17, FontStyle.Bold);
-            g.DrawString("P", font, Brushes.White, 6, 3);
+            g.DrawString("C", font, Brushes.White, 7, 3);
         }
         var icon = Icon.FromHandle(bmp.GetHicon());
         bmp.Dispose();
@@ -165,6 +173,128 @@ internal sealed class PopupContext : ApplicationContext
         }));
     }
 
+    // ---- manager window (Open Clavo) ----
+    // Data dir: the engine's --data argument, else the engine's default.
+    internal string DataDir
+    {
+        get
+        {
+            var parts = _opt.EngineArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i + 1 < parts.Length; i++)
+                if (parts[i] == "--data") return parts[i + 1];
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PromptPocket");
+        }
+    }
+
+    internal string NotesPath => Path.Combine(DataDir, "notes.json");
+
+    internal void OpenManager()
+    {
+        if (_mgr == null || _mgr.IsDisposed) _mgr = new ManagerForm(_opt, this);
+        _mgr.Show();
+        _mgr.Activate();
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["event"] = "manager", ["action"] = "open" }));
+    }
+
+    internal void ManagerClosed() { _mgr = null; }
+
+    internal JsonElement ReadNotes()
+    {
+        try
+        {
+            if (!File.Exists(NotesPath)) return JsonSerializer.SerializeToElement(Array.Empty<object>());
+            using var doc = JsonDocument.Parse(File.ReadAllText(NotesPath));
+            if (doc.RootElement.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.Array)
+                return n.Clone();
+        }
+        catch (Exception ex) { Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["event"] = "shell_error", ["detail"] = "read notes: " + ex.Message })); }
+        return JsonSerializer.SerializeToElement(Array.Empty<object>());
+    }
+
+    // Validate, write atomically, ask the engine to reload; the ack arrives as
+    // the engine's reloaded/error event and is forwarded to the manager.
+    internal void SaveNotes(JsonElement notes)
+    {
+        if (notes.ValueKind != JsonValueKind.Array) { _mgr?.PostSaveAck(false, "notes is not an array", null); return; }
+        foreach (var n in notes.EnumerateArray())
+        {
+            if (n.ValueKind != JsonValueKind.Object || !n.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
+                || !n.TryGetProperty("text", out var tx) || tx.ValueKind != JsonValueKind.String)
+            {
+                _mgr?.PostSaveAck(false, "every note needs a string id and text", null);
+                return;
+            }
+        }
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            var payload = JsonSerializer.Serialize(new { version = 1, notes });
+            var tmp = NotesPath + ".tmp";
+            File.WriteAllText(tmp, payload, new UTF8Encoding(false));
+            File.Move(tmp, NotesPath, true);
+        }
+        catch (Exception ex)
+        {
+            _mgr?.PostSaveAck(false, "write failed: " + ex.Message, null);
+            return;
+        }
+        _pendingSave = true;
+        using var doc = JsonDocument.Parse("{\"event\":\"reload\"}");
+        SendToEngine(doc.RootElement.Clone());
+    }
+
+    internal void EngineAck(string kind, JsonElement ev)
+    {
+        if (!_pendingSave) return;
+        _pendingSave = false;
+        if (kind == "reloaded")
+        {
+            int? count = ev.TryGetProperty("notes", out var c) ? c.GetInt32() : null;
+            _mgr?.PostSaveAck(true, null, count);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "saved", ["notes"] = count ?? -1 }));
+        }
+        else
+        {
+            var msg = ev.TryGetProperty("message", out var m) ? m.GetString() : "engine error";
+            _mgr?.PostSaveAck(false, msg, null);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "save_failed" }));
+        }
+    }
+
+    private async Task SelfTestMgr()
+    {
+        var t = Environment.TickCount64;
+        while (!EngineReady && Environment.TickCount64 - t < 15000) await Task.Delay(100);
+        if (!EngineReady)
+        {
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["engine_ready"] = false }));
+            Application.Exit();
+            return;
+        }
+        var opened = new TaskCompletionSource();
+        _form.BeginInvoke((MethodInvoker)(() => { OpenManager(); opened.SetResult(); }));
+        await opened.Task;
+        await Task.Delay(4000); // let the manager page load
+        var saved = new TaskCompletionSource<bool>();
+        _form.BeginInvoke((MethodInvoker)(() =>
+        {
+            var notes = ReadNotes();
+            var list = notes.ValueKind == JsonValueKind.Array
+                ? notes.EnumerateArray().Select(n => n.Clone()).ToList()
+                : new System.Collections.Generic.List<JsonElement>();
+            list.RemoveAll(n => n.TryGetProperty("id", out var i) && i.GetString() == "ci-selftest");
+            using var extra = JsonDocument.Parse("{\"id\":\"ci-selftest\",\"title\":\"CI selftest note\",\"text\":\"pasted by the ci selftest\",\"tags\":[\"ci\"],\"apps\":[]}");
+            list.Add(extra.RootElement.Clone());
+            SaveNotes(JsonSerializer.SerializeToElement(list));
+        }));
+        t = Environment.TickCount64;
+        while (_pendingSave && Environment.TickCount64 - t < 12000) await Task.Delay(100);
+        var ok = !_pendingSave && File.Exists(NotesPath) && File.ReadAllText(NotesPath).Contains("ci-selftest");
+        Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok }));
+        await Task.Delay(500);
+        _form.BeginInvoke((MethodInvoker)(() => Quit()));
+    }
+
     private void StartEngine()
     {
         var path = _opt.EnginePath ?? Path.Combine(AppContext.BaseDirectory, "PromptPocketEngine.exe");
@@ -205,6 +335,7 @@ internal sealed class PopupContext : ApplicationContext
             "pick" => JsonSerializer.Serialize(new { cmd = "pick", id = ev.GetProperty("id").GetString() }),
             "nav" => "{\"cmd\":\"nav\",\"index\":" + ev.GetProperty("index").GetInt32() + "}",
             "close" => "{\"cmd\":\"close\"}",
+            "reload" => "{\"cmd\":\"reload\"}",
             "pause" => "{\"cmd\":\"pause\"}",
             "resume" => "{\"cmd\":\"resume\"}",
             "quit" => "{\"cmd\":\"quit\"}",
@@ -354,7 +485,11 @@ internal sealed class PopupForm : Form
                 // UI finished loading: replay results that arrived before it could listen
                 _ctl?.CoreWebView2?.PostWebMessageAsJson(_lastResults);
             }
-            if (kind == "size" && ev.TryGetProperty("w", out var w) && ev.TryGetProperty("h", out var h))
+            if (kind == "open-manager")
+            {
+                _ctx.OpenManager();
+            }
+            else if (kind == "size" && ev.TryGetProperty("w", out var w) && ev.TryGetProperty("h", out var h))
             {
                 _contentSize = new Size(w.GetInt32(), h.GetInt32());
                 if (ev.TryGetProperty("cw", out var cw) && ev.TryGetProperty("ch", out var ch))
@@ -432,6 +567,8 @@ internal sealed class PopupForm : Form
                 case "ready": _ctx.EngineReady = true; break;
                 case "paused": _ctx.SetPaused(true); break;
                 case "resumed": _ctx.SetPaused(false); break;
+                case "reloaded": _ctx.EngineAck("reloaded", ev); break;
+                case "error": _ctx.EngineAck("error", ev); break;
                 case "theme": Forward(ev); break;
                 case "quit": Application.Exit(); break;
             }
@@ -474,6 +611,80 @@ internal sealed class PopupForm : Form
 
     private void Forward(JsonElement ev) =>
         _ctl?.CoreWebView2?.PostWebMessageAsJson(ev.GetRawText());
+}
+
+// The "Open Clavo" window: a normal window (not topmost, closable) hosting
+// ui/manager.html. Lists, adds, edits and deletes notes; the shell owns the
+// file and the engine reload.
+internal sealed class ManagerForm : Form
+{
+    private readonly Options _opt;
+    private readonly PopupContext _ctx;
+    private CoreWebView2Controller? _ctl;
+
+    public ManagerForm(Options opt, PopupContext ctx)
+    {
+        _opt = opt; _ctx = ctx;
+        Text = "Clavo";
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(880, 620);
+        MinimumSize = new Size(640, 400);
+        _ = InitAsync();
+    }
+
+    private async Task InitAsync()
+    {
+        var env = await CoreWebView2Environment.CreateAsync();
+        _ctl = await env.CreateCoreWebView2ControllerAsync(Handle);
+        _ctl.Bounds = ClientRectangle;
+        var core = _ctl.CoreWebView2;
+        core.SetVirtualHostNameToFolderMapping("clavo.local", _opt.UiDir,
+            CoreWebView2HostResourceAccessKind.Allow);
+        core.WebMessageReceived += (_, e) =>
+        {
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(e.WebMessageAsJson); } catch { return; }
+            using (doc)
+            {
+                var ev = doc.RootElement;
+                if (!ev.TryGetProperty("event", out var kindEl)) return;
+                switch (kindEl.GetString())
+                {
+                    case "mgr-ready": PostNotes(); break;
+                    case "mgr-save":
+                        if (ev.TryGetProperty("notes", out var n)) _ctx.SaveNotes(n.Clone());
+                        break;
+                }
+            }
+        };
+        core.Navigate("https://clavo.local/manager.html");
+    }
+
+    private void PostNotes()
+    {
+        var notes = _ctx.ReadNotes();
+        _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"notes\",\"items\":" + notes.GetRawText() + "}");
+    }
+
+    internal void PostSaveAck(bool ok, string? message, int? count)
+    {
+        var payload = "{\"event\":\"save-ack\",\"ok\":" + (ok ? "true" : "false")
+            + (message != null ? ",\"message\":" + JsonSerializer.Serialize(message) : "")
+            + (count != null ? ",\"notes\":" + count : "") + "}";
+        _ctl?.CoreWebView2?.PostWebMessageAsJson(payload);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (_ctl != null) _ctl.Bounds = ClientRectangle;
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _ctx.ManagerClosed();
+        base.OnFormClosed(e);
+    }
 }
 
 internal static class NativeMethods

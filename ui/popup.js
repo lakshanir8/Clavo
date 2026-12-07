@@ -149,6 +149,14 @@
     if (it && it.id != null) emit({ event: 'pick', id: it.id });
   });
 
+  /* ---------- open manager ---------- */
+  var openBtn = document.getElementById('openmgr');
+  function openMgr() { emit({ event: 'open-manager' }); }
+  if (openBtn) {
+    openBtn.addEventListener('click', openMgr);
+    openBtn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') openMgr(); });
+  }
+
   /* ---------- toast ---------- */
   var toastTimer;
   window.ppToast = function (t) {

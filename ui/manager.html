@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clavo</title>
+<script>
+try{
+  var m = window.__ppTheme || 'system';
+  var d = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = d ? 'dark' : 'light';
+}catch(e){}
+</script>
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="manager.css">
+</head>
+<body>
+<div class="mg-window">
+  <header class="mg-bar">
+    <span class="mg-brand">Clavo</span>
+    <nav class="mg-tabs" role="tablist">
+      <button class="mg-tab on" data-sec="notes" role="tab">Notes</button>
+      <button class="mg-tab" data-sec="add" role="tab">Add</button>
+    </nav>
+    <span class="mg-status" id="status"></span>
+  </header>
+
+  <main>
+    <section id="sec-notes" class="mg-sec">
+      <input class="mg-filter" id="filter" type="text" placeholder="Filter notes" autocomplete="off" spellcheck="false">
+      <div class="mg-list" id="list"></div>
+    </section>
+
+    <section id="sec-add" class="mg-sec" hidden>
+      <form id="form" autocomplete="off">
+        <label>Title <input id="f-title" type="text" required maxlength="120"></label>
+        <label>Text (what gets pasted) <textarea id="f-text" rows="5" required></textarea></label>
+        <label>Tags (comma separated, optional) <input id="f-tags" type="text"></label>
+        <label>Only in apps (comma separated, optional, e.g. chrome.exe) <input id="f-apps" type="text"></label>
+        <input id="f-id" type="hidden">
+        <div class="mg-actions">
+          <button type="submit" class="mg-btn" id="save">Save note</button>
+          <button type="button" class="mg-btn ghost" id="reset">Clear</button>
+          <button type="button" class="mg-btn danger" id="delete" hidden>Delete</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+<script src="manager.js"></script>
+</body>
+</html>
