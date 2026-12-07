@@ -678,6 +678,8 @@ internal sealed class ManagerForm : Form
             + (message != null ? ",\"message\":" + JsonSerializer.Serialize(message) : "")
             + (count != null ? ",\"notes\":" + count : "") + "}";
         _ctl?.CoreWebView2?.PostWebMessageAsJson(payload);
+        // Refresh the list after a successful save so the change is visible at once.
+        if (ok) PostNotes();
     }
 
     protected override void OnResize(EventArgs e)
