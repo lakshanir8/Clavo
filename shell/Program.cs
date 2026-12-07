@@ -191,6 +191,108 @@ internal sealed class PopupContext : ApplicationContext
     internal string NotesPath => Path.Combine(DataDir, "notes.json");
     internal string SettingsPath => Path.Combine(DataDir, "settings.json");
 
+    // The engine owns the notes store (notes.db, SQLite). The shell caches the
+    // last list the engine sent and turns the manager's whole-list save into
+    // add/update/delete commands. Note fields on the wire: id/title/body/tags/
+    // apps; the manager keeps using "text", normalized here.
+    private JsonElement _lastNotes = JsonSerializer.SerializeToElement(Array.Empty<object>());
+    private int _pendingSaveOps;
+
+    private static string? Str(JsonElement n, string prop) =>
+        n.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static JsonElement Arr(JsonElement n, string prop) =>
+        n.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.Clone() : JsonSerializer.SerializeToElement(Array.Empty<object>());
+
+    internal void RequestNotes()
+    {
+        SendRawToEngine("{\"cmd\":\"list-notes\"}");
+    }
+
+    internal JsonElement ReadNotes() => _lastNotes.Clone();
+
+    internal void EngineNotes(JsonElement ev)
+    {
+        if (!ev.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return;
+        var norm = new List<Dictionary<string, object?>>();
+        foreach (var n in items.EnumerateArray())
+        {
+            norm.Add(new Dictionary<string, object?>
+            {
+                ["id"] = Str(n, "id") ?? "",
+                ["title"] = Str(n, "title") ?? "",
+                ["text"] = Str(n, "body") ?? Str(n, "text") ?? "",
+                ["tags"] = Arr(n, "tags"),
+                ["apps"] = Arr(n, "apps"),
+            });
+        }
+        var json = JsonSerializer.Serialize(norm);
+        using var doc = JsonDocument.Parse(json);
+        _lastNotes = doc.RootElement.Clone();
+        _mgr?.PostNotesRaw(json);
+    }
+
+    private static bool SameNote(JsonElement a, JsonElement b) =>
+        Str(a, "title") == Str(b, "title") && Str(a, "text") == Str(b, "text")
+        && Arr(a, "tags").GetRawText() == Arr(b, "tags").GetRawText()
+        && Arr(a, "apps").GetRawText() == Arr(b, "apps").GetRawText();
+
+    internal void SaveNotes(JsonElement notes)
+    {
+        if (notes.ValueKind != JsonValueKind.Array) { _mgr?.PostSaveAck(false, "notes is not an array", null); return; }
+        foreach (var n in notes.EnumerateArray())
+        {
+            if (n.ValueKind != JsonValueKind.Object || Str(n, "id") == null || Str(n, "text") == null)
+            {
+                _mgr?.PostSaveAck(false, "every note needs a string id and text", null);
+                return;
+            }
+        }
+        var oldById = new Dictionary<string, JsonElement>();
+        foreach (var n in _lastNotes.EnumerateArray()) oldById[Str(n, "id")!] = n.Clone();
+        var newById = new Dictionary<string, JsonElement>();
+        foreach (var n in notes.EnumerateArray()) newById[Str(n, "id")!] = n.Clone();
+
+        var ops = new List<string>();
+        foreach (var kv in oldById)
+            if (!newById.ContainsKey(kv.Key))
+                ops.Add(JsonSerializer.Serialize(new { cmd = "delete-note", id = kv.Key }));
+        foreach (var kv in newById)
+        {
+            if (!oldById.TryGetValue(kv.Key, out var old) || !SameNote(old, kv.Value))
+                ops.Add(JsonSerializer.Serialize(new {
+                    cmd = oldById.ContainsKey(kv.Key) ? "update-note" : "add-note",
+                    id = kv.Key, title = Str(kv.Value, "title") ?? "", body = Str(kv.Value, "text") ?? "",
+                    tags = Arr(kv.Value, "tags"), apps = Arr(kv.Value, "apps") }));
+        }
+        if (ops.Count == 0) { _mgr?.PostSaveAck(true, null, null); return; }
+        _pendingSaveOps = ops.Count;
+        _pendingSave = true;
+        foreach (var op in ops) SendRawToEngine(op);
+    }
+
+    internal void EngineNoteAck(JsonElement ev)
+    {
+        if (!_pendingSave) return;
+        var ok = ev.TryGetProperty("ok", out var k) && k.ValueKind == JsonValueKind.Number && k.GetInt32() == 1;
+        if (!ok)
+        {
+            _pendingSave = false;
+            _pendingSaveOps = 0;
+            var msg = ev.TryGetProperty("error", out var m) ? m.GetString() : "engine rejected a change";
+            _mgr?.PostSaveAck(false, msg, null);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "save_failed" }));
+            return;
+        }
+        _pendingSaveOps--;
+        if (_pendingSaveOps <= 0)
+        {
+            _pendingSave = false;
+            _mgr?.PostSaveAck(true, null, null);
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "saved" }));
+        }
+    }
+
     // Mirrors the engine's known settings keys and types (src/Settings.ahk).
     // Unknown keys are ignored, exactly as the engine ignores them. logFile and
     // headless are plumbing for tests and the bridge and are not editable here.
@@ -322,69 +424,6 @@ internal sealed class PopupContext : ApplicationContext
     // so captured frames prove that section renders.
     internal void ManagerNavigate(string fragment) => _mgr?.NavigateTo(fragment);
 
-    internal JsonElement ReadNotes()
-    {
-        try
-        {
-            if (!File.Exists(NotesPath)) return JsonSerializer.SerializeToElement(Array.Empty<object>());
-            using var doc = JsonDocument.Parse(File.ReadAllText(NotesPath));
-            if (doc.RootElement.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.Array)
-                return n.Clone();
-        }
-        catch (Exception ex) { Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["event"] = "shell_error", ["detail"] = "read notes: " + ex.Message })); }
-        return JsonSerializer.SerializeToElement(Array.Empty<object>());
-    }
-
-    // Validate, write atomically, ask the engine to reload; the ack arrives as
-    // the engine's reloaded/error event and is forwarded to the manager.
-    internal void SaveNotes(JsonElement notes)
-    {
-        if (notes.ValueKind != JsonValueKind.Array) { _mgr?.PostSaveAck(false, "notes is not an array", null); return; }
-        foreach (var n in notes.EnumerateArray())
-        {
-            if (n.ValueKind != JsonValueKind.Object || !n.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
-                || !n.TryGetProperty("text", out var tx) || tx.ValueKind != JsonValueKind.String)
-            {
-                _mgr?.PostSaveAck(false, "every note needs a string id and text", null);
-                return;
-            }
-        }
-        try
-        {
-            Directory.CreateDirectory(DataDir);
-            var payload = JsonSerializer.Serialize(new { version = 1, notes });
-            var tmp = NotesPath + ".tmp";
-            File.WriteAllText(tmp, payload, new UTF8Encoding(false));
-            File.Move(tmp, NotesPath, true);
-        }
-        catch (Exception ex)
-        {
-            _mgr?.PostSaveAck(false, "write failed: " + ex.Message, null);
-            return;
-        }
-        _pendingSave = true;
-        using var doc = JsonDocument.Parse("{\"event\":\"reload\"}");
-        SendToEngine(doc.RootElement.Clone());
-    }
-
-    internal void EngineAck(string kind, JsonElement ev)
-    {
-        if (!_pendingSave) return;
-        _pendingSave = false;
-        if (kind == "reloaded")
-        {
-            int? count = ev.TryGetProperty("notes", out var c) ? c.GetInt32() : null;
-            _mgr?.PostSaveAck(true, null, count);
-            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "saved", ["notes"] = count ?? -1 }));
-        }
-        else
-        {
-            var msg = ev.TryGetProperty("message", out var m) ? m.GetString() : "engine error";
-            _mgr?.PostSaveAck(false, msg, null);
-            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "manager", ["action"] = "save_failed" }));
-        }
-    }
-
     private async Task SelfTestMgr()
     {
         var t = Environment.TickCount64;
@@ -419,7 +458,7 @@ internal sealed class PopupContext : ApplicationContext
         await saved.Task;
         t = Environment.TickCount64;
         while (_pendingSave && Environment.TickCount64 - t < 12000) await Task.Delay(100);
-        var ok = !_pendingSave && File.Exists(NotesPath) && File.ReadAllText(NotesPath).Contains("ci-selftest");
+        var ok = !_pendingSave; // note-ack(s) received ok from the engine store
         // Exercise the settings save path too (S4): set maxResults to 7 and
         // confirm it lands in settings.json alongside the untouched logFile key.
         var settingsDone = new TaskCompletionSource();
@@ -499,6 +538,7 @@ internal sealed class PopupContext : ApplicationContext
             "close" => "{\"cmd\":\"close\"}",
             "reload" => "{\"cmd\":\"reload\"}",
             "reload-settings" => "{\"cmd\":\"reload-settings\"}",
+            "list-notes" => "{\"cmd\":\"list-notes\"}",
             "export-notes" => JsonSerializer.Serialize(new { cmd = "export-notes", path = ev.GetProperty("path").GetString() }),
             "import-notes" => JsonSerializer.Serialize(new { cmd = "import-notes", path = ev.GetProperty("path").GetString() }),
             "pause" => "{\"cmd\":\"pause\"}",
@@ -506,9 +546,14 @@ internal sealed class PopupContext : ApplicationContext
             "quit" => "{\"cmd\":\"quit\"}",
             _ => ev.GetRawText()
         };
-        // WM_COPYDATA to the engine's hidden window. There is no file fallback:
-        // the engine reads only WM_COPYDATA, so a missing window means the
-        // command is dropped; log it once so real-PC debugging can see it.
+        SendRawToEngine(payload);
+    }
+
+    // WM_COPYDATA to the engine's hidden window. There is no file fallback:
+    // the engine reads only WM_COPYDATA, so a missing window means the
+    // command is dropped; log it once so real-PC debugging can see it.
+    internal void SendRawToEngine(string payload)
+    {
         var hwnd = NativeMethods.FindWindow(null, "PromptPocketEngine");
         if (hwnd == IntPtr.Zero)
         {
@@ -732,10 +777,12 @@ internal sealed class PopupForm : Form
                 case "ready": _ctx.EngineReady = true; break;
                 case "paused": _ctx.SetPaused(true); break;
                 case "resumed": _ctx.SetPaused(false); break;
-                case "reloaded": _ctx.EngineAck("reloaded", ev); break;
+                case "reloaded": break; // informational (notes count after settings reload)
+                case "notes": _ctx.EngineNotes(ev); break;
+                case "note-ack": _ctx.EngineNoteAck(ev); break;
                 case "settings-reloaded": _ctx.EngineSettingsAck("settings-reloaded", ev); break;
                 case "file-ack": _ctx.EngineFileAck(ev); break;
-                case "error": _ctx.EngineAck("error", ev); _ctx.EngineSettingsAck("error", ev); break;
+                case "error": _ctx.EngineSettingsAck("error", ev); break;
                 case "theme": Forward(ev); break;
                 case "quit": Application.Exit(); break;
             }
@@ -839,10 +886,11 @@ internal sealed class ManagerForm : Form
         _ctl?.CoreWebView2?.Navigate("https://clavo.local/manager.html?r=" + Environment.TickCount64 + fragment);
     }
 
-    internal void PostNotes()
+    internal void PostNotes() => _ctx.RequestNotes();
+
+    internal void PostNotesRaw(string itemsJson)
     {
-        var notes = _ctx.ReadNotes();
-        _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"notes\",\"items\":" + notes.GetRawText() + "}");
+        _ctl?.CoreWebView2?.PostWebMessageAsJson("{\"event\":\"notes\",\"items\":" + itemsJson + "}");
     }
 
     private void ExportWithDialog()

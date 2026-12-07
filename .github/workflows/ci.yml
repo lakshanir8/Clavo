@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.19/AutoHotkey_2.0.19.zip -OutFile ahk.zip
-          Expand-Archive ahk.zip -DestinationPath ahk
+          Expand-Archive -Force ahk.zip -DestinationPath ahk
 
       - name: Engine unit tests
         shell: pwsh
@@ -27,6 +27,31 @@ jobs:
           $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\unit.ahk" -Wait -PassThru -NoNewWindow
           if (Test-Path tests\unit-results.txt) { Get-Content tests\unit-results.txt }
           exit $p.ExitCode
+
+      - name: Speed check (10,000 notes)
+        shell: pwsh
+        run: |
+          $env:PP_TRACE = "$PWD\tests\perf-trace.txt"
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\perf.ahk","10000" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { Write-Host "PERF HUNG"; $p.Kill() }
+          if (Test-Path tests\perf-results.txt) { Get-Content tests\perf-results.txt }
+          Get-Content tests\perf-progress.txt -ErrorAction SilentlyContinue; Get-Content tests\perf-trace.txt -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Engine CLI smoke (parse check, search)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:RUNNER_TEMP\ppsmoke | Out-Null
+          Copy-Item sample\e2e-notes.json $env:RUNNER_TEMP\ppsmoke\notes.json
+          $env:PP_TRACE = "$PWD\trace.txt"
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","PromptPocket.ahk","--data","$env:RUNNER_TEMP\ppsmoke","--search","depl" -PassThru -NoNewWindow -RedirectStandardOutput smoke.out.txt -RedirectStandardError smoke.err.txt
+          if (-not $p.WaitForExit(25000)) { Write-Host "SMOKE HUNG, killing"; $p.Kill() }
+          Write-Host "--- stdout"; Get-Content smoke.out.txt
+          Write-Host "--- stderr"; Get-Content smoke.err.txt
+          Write-Host "--- trace"; Get-Content trace.txt
+          Get-ChildItem $env:RUNNER_TEMP\ppsmoke | Format-Table Name,Length
+          Get-Content $env:RUNNER_TEMP\ppsmoke\engine-error.log -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit 1 }
 
       - name: Publish shell
         run: |
@@ -73,7 +98,7 @@ jobs:
           if (-not $ok) { Write-Host "TRAY SELFTEST MISSING EVENTS"; exit 1 }
           Write-Host "tray selftest ok"
 
-      - name: "Manager window selftest - open, save a note, engine reload ack"
+      - name: "Manager window selftest - open, save note, settings, export/import acks"
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force $env:TEMP\pp-mgr | Out-Null
@@ -94,7 +119,7 @@ jobs:
             $g.Dispose(); $bmp.Dispose()
             if ($p.HasExited) { break }
           }
-          if (-not $p.WaitForExit(45000)) { $p.Kill(); Write-Host "MGR SELFTEST TIMEOUT"; exit 1 }
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Write-Host "MGR SELFTEST TIMEOUT"; exit 1 }
           Copy-Item $env:TEMP\pp-mgr\events.log mgr-events.log -ErrorAction SilentlyContinue
           Copy-Item $env:TEMP\pp-mgr\shell-events.ndjson mgr-shell-events.ndjson -ErrorAction SilentlyContinue
           $ev = Get-Content $env:TEMP\pp-mgr\events.log -Raw
@@ -110,6 +135,10 @@ jobs:
           path: |
             int_*.png
             tests/integration-results.txt
+            tests/perf-results.txt
+            tests/unit-results.txt
+            smoke.out.txt
+            smoke.err.txt
             engine-events.log
             shell-events.ndjson
             tray-events.log

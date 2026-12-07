@@ -2,6 +2,8 @@
 ; User settings with defaults. Unknown keys are ignored, bad types fall back to defaults.
 
 class Settings {
+    static loadError := ""
+
     static Defaults() => Map(
         "minChars", 2,
         "maxResults", 5,
@@ -22,9 +24,15 @@ class Settings {
             FileAppend(Json.Stringify(s) "`n", path, "UTF-8")
             return s
         }
-        doc := Json.Parse(FileRead(path, "UTF-8"))
-        if !(doc is Map)
-            throw Error("settings.json must contain a JSON object")
+        try doc := Json.Parse(FileRead(path, "UTF-8"))
+        catch as e {                      ; a hand-edited, broken file must not stop the app: run on defaults, keep the file
+            Settings.loadError := e.Message
+            return s
+        }
+        if !(doc is Map) {
+            Settings.loadError := "settings.json must contain a JSON object"
+            return s
+        }
         for k, def in s {
             if !doc.Has(k)
                 continue

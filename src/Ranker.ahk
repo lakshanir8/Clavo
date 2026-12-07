@@ -14,7 +14,7 @@ class Ranker {
     static Rank(store, query, ctx, limit := 5) {
         tokens := Matcher.Tokens(query)
         scored := []
-        for idx, n in store.notes {
+        for idx, n in store.Candidates(tokens) {
             appRule := n["apps"].Length > 0
             appHit := appRule && Ranker.AppMatches(n, ctx)
             if appRule && !appHit
@@ -25,34 +25,27 @@ class Ranker {
                     continue
             } else
                 base := 1                      ; empty query: browse by usage and app
-            s := base + Ranker.UsageBoost(store, n["id"]) + (appHit ? 30 : 0) - idx * 0.001
+            s := base + Ranker.UsageBoost(n) + (appHit ? 30 : 0) - idx * 0.001
             scored.Push(Map("note", n, "score", s))
         }
-        ; stable insertion sort, highest first (lists are small)
-        loop scored.Length - 1 {
-            i := A_Index + 1, cur := scored[i], j := i - 1
-            while j >= 1 && scored[j]["score"] < cur["score"] {
-                scored[j + 1] := scored[j]
-                j--
-            }
-            scored[j + 1] := cur
-        }
+        ; partial selection of the top `limit` (candidate lists can reach a few hundred)
         out := []
-        for r in scored {
-            if out.Length >= limit
-                break
-            n := r["note"]
+        loop Min(limit, scored.Length) {
+            best := 1
+            for i, r in scored
+                if r["score"] > scored[best]["score"]
+                    best := i
+            n := scored[best]["note"]
             out.Push(Map("id", n["id"], "title", n["title"], "text", n["text"],
-                "tags", n["tags"], "apps", n["apps"], "score", Round(r["score"], 2)))
+                "tags", n["tags"], "apps", n["apps"], "score", Round(scored[best]["score"], 2)))
+            scored.RemoveAt(best)
         }
         return out
     }
-
-    static UsageBoost(store, id) {
-        if !store.usage.Has(id)
+    static UsageBoost(n) {
+        if n["uses"] < 1 || n["last"] = ""
             return 0
-        u := store.usage[id]
-        age := Max(0, DateDiff(A_Now, u["last"], "Seconds")) / 86400
-        return Min(Ln(u["uses"] + 1) * 6, 24) + 10 * Exp(-age / 14)
+        age := Max(0, DateDiff(A_Now, n["last"], "Seconds")) / 86400
+        return Min(Ln(n["uses"] + 1) * 6, 24) + 10 * Exp(-age / 14)
     }
 }

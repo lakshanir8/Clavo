@@ -17,6 +17,7 @@ class Engine {
         this.busy := false
         this.lastError := ""
         this.lastPos := Map()
+        this.settingsPath := ""
         this.repos := ObjBindMethod(this, "Reposition")
     }
 
@@ -222,14 +223,85 @@ class Engine {
         this.Log(Map("event", this.paused ? "paused" : "resumed"))
     }
 
-    Reload() {
-        try {
-            this.store.Load()
-            this.Log(Map("event", "reloaded", "notes", this.store.notes.Length))
-        } catch as e {
-            this.lastError := e.Message
-            this.Log(Map("event", "error", "message", "notes.json: " e.Message))
+    ; Re-reads settings.json and applies the keys that can change while running.
+    ; Theme and the popup row count of the native popup are fixed at start (headless UIs own their theme).
+    ReloadSettings() {
+        if this.settingsPath = ""
+            return
+        Settings.loadError := ""
+        new := Settings.Load(this.settingsPath)
+        if Settings.loadError != "" {
+            this.Log(Map("event", "error", "message", "settings.json ignored, kept current settings: " Settings.loadError))
+            return
         }
+        for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs"]
+            this.cfg[k] := new[k]
+        if new["pauseHotkey"] != this.cfg["pauseHotkey"] {
+            old := this.cfg["pauseHotkey"]
+            try Hotkey(new["pauseHotkey"], (*) => this.SetPaused(!this.paused), "On")
+            catch {
+                this.Log(Map("event", "error", "message", "bad pauseHotkey '" new["pauseHotkey"] "', kept '" old "'"))
+                new["pauseHotkey"] := old
+            }
+            if new["pauseHotkey"] != old {
+                try Hotkey(old, "Off")
+                this.cfg["pauseHotkey"] := new["pauseHotkey"]
+            }
+        }
+        this.Reset()
+        this.Log(Map("event", "settings-reloaded", "theme", this.cfg["theme"] = "auto" ? "system" : this.cfg["theme"]))
+    }
+
+    Reload() {
+        this.ReloadSettings()
+        this.Log(Map("event", "reloaded", "notes", this.store.count))
+    }
+
+    FileOp(op, c) {
+        path := c.Has("path") ? String(c["path"]) : ""
+        try {
+            if path = ""
+                throw Error("path is required")
+            if op = "export" {
+                r := Map("count", this.store.Export(path))
+            } else {
+                r := this.store.Import(path)
+            }
+        } catch as e {
+            this.Log(Map("event", "file-ack", "op", op, "ok", 0, "path", path, "error", e.Message))
+            return
+        }
+        ev := Map("event", "file-ack", "op", op, "ok", 1, "path", path)
+        for k, v in r
+            ev[k] := v
+        this.Log(ev)
+        if op = "import"
+            this.Log(Map("event", "notes", "items", this.NoteItems()))
+    }
+
+    NoteItems() {
+        out := []
+        for n in this.store.All()
+            out.Push(Map("id", n["id"], "title", n["title"], "body", n["text"], "tags", n["tags"], "apps", n["apps"],
+                "uses", n["uses"], "last_used", n["last"]))
+        return out
+    }
+
+    NoteOp(op, c) {
+        id := c.Has("id") ? String(c["id"]) : ""
+        try {
+            switch op {
+                case "add": id := this.store.Add(c)
+                case "update": this.store.Update(id, c)
+                case "delete": this.store.Delete(id)
+            }
+        } catch as e {
+            this.Log(Map("event", "note-ack", "op", op, "ok", 0, "id", id, "error", e.Message))
+            return
+        }
+        this.Log(Map("event", "note-ack", "op", op, "ok", 1, "id", id))
+        this.Log(Map("event", "notes", "items", this.NoteItems()))
+        this.Hide()
     }
 
     ; JSON command from a UI (headless) or CLI
@@ -245,7 +317,13 @@ class Engine {
             case "close": this.Dismiss()
             case "pause": this.SetPaused(true)
             case "resume": this.SetPaused(false)
-            case "reload": this.Reload()
+            case "reload", "reload-settings": this.Reload()
+            case "export-notes": this.FileOp("export", c)
+            case "import-notes": this.FileOp("import", c)
+            case "list-notes": this.Log(Map("event", "notes", "items", this.NoteItems()))
+            case "add-note": this.NoteOp("add", c)
+            case "update-note": this.NoteOp("update", c)
+            case "delete-note": this.NoteOp("delete", c)
             case "ready":
                 this.Log(Map("event", "theme", "mode", this.cfg["theme"] = "auto" ? "system" : this.cfg["theme"]))
             case "quit": ExitApp()

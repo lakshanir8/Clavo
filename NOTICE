@@ -19,3 +19,9 @@ Geist Mono font (ui/vendor/fonts/geist-mono-*.woff2)
   (c) Vercel - SIL Open Font License 1.1
 
 Icons: Lucide (https://lucide.dev), ISC License, redrawn inline in ui/popup.js.
+
+Clavo bundles:
+- SQLite 3.46.1 (lib/sqlite3.dll, official sqlite.org x64 DLL from sqlite-dll-win-x64-3460100.zip,
+  sha256 ec0debfaaa036fe1421f09da809848820f9a36d35edf09317f81a776379bc42b). SQLite is in the public domain.
+  No third-party AutoHotkey wrapper is used; src/Sqlite.ahk is our own thin DllCall layer.
+- AutoHotkey v2 is installed separately (GPLv2) and is not bundled in this repository.

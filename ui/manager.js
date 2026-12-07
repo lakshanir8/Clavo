@@ -176,7 +176,7 @@
         else if (d.op === 'import') say(d.ok ? 'Imported ' + (d.added || 0) + ' notes' + (d.skipped ? ' (' + d.skipped + ' already existed)' : '') + '.' : 'Import failed: ' + (d.message || 'unknown error'));
       }
       else if (d.event === 'save-ack') {
-        if (d.ok) { say('Saved. Engine reloaded ' + (d.notes != null ? d.notes + ' notes' : '') + '.'); form.reset(); document.getElementById('f-id').value = ''; document.getElementById('delete').hidden = true; document.getElementById('duplicate').hidden = true; }
+        if (d.ok) { say(d.notes != null ? 'Saved. Engine reloaded ' + d.notes + ' notes.' : 'Saved.'); form.reset(); document.getElementById('f-id').value = ''; document.getElementById('delete').hidden = true; document.getElementById('duplicate').hidden = true; }
         else say('Save failed: ' + (d.message || 'unknown error'));
       }
     });

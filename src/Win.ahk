@@ -53,19 +53,34 @@ class Win {
     }
 
     ; Pastes text over the last `erase` typed characters, then restores the previous clipboard.
+    ; The user's own clipboard is kept in Win.saved until the restore timer fires. A second paste before
+    ; that must not capture our own note text as "the user's clipboard", so the first copy stays.
+    static saved := ""
+    static restoreFn := ""
+
     static PasteText(text, erase, restoreMs := 450) {
-        saved := ClipboardAll()
+        if Win.saved = ""
+            Win.saved := ClipboardAll()
         A_Clipboard := ""
         A_Clipboard := text
         if !ClipWait(1) {
-            A_Clipboard := saved
+            Win.RestoreClipboard()
             return false
         }
         if erase > 0
             Send("{Backspace " erase "}")
         Send("^v")
-        SetTimer(() => (A_Clipboard := saved), -Max(150, restoreMs))
+        if Win.restoreFn = ""
+            Win.restoreFn := Win.RestoreClipboard.Bind(Win)
+        SetTimer(Win.restoreFn, -Max(150, restoreMs))
         return true
+    }
+
+    static RestoreClipboard() {
+        if Win.saved != "" {
+            A_Clipboard := Win.saved
+            Win.saved := ""
+        }
     }
 
     static SystemIsLight() {

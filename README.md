@@ -51,6 +51,17 @@ Clavo.exe --demo      # scripted demo, no engine
 Engine alone: `AutoHotkey64.exe PromptPocket.ahk` (data in `%APPDATA%\PromptPocket`:
 notes.json, settings.json, usage.json).
 
+### Engine SQLite store (plan-a-engine 85b7df8, CI run 47756037123, green) - merged into plan-ab
+
+Proven on a GitHub Windows runner:
+- unit tests: failed=0 (migration, FTS sync, CRUD, bad JSON, LIKE path, usage)
+- 10,000 notes: open+migrate 4082 ms (one-time), reopen 1.7 ms
+- per-keystroke match: 46-51 ms avg (5 results); no-match 0.1 ms; 2-char LIKE path 11.7 ms
+- CRUD round trip: add 2.5 ms, update 0.4 ms, delete 1.7 ms
+- Notepad e2e (real keys, recording): all PASS with the SQLite store
+
+Not proven there: list-notes/add-note/update-note/delete-note over the headless CLI with note-ack events, real physical keyboard, SmartScreen, password-field skip in browsers.
+
 ## Test
 
 CI builds the shell and runs everything on `windows-latest` in one job:
@@ -66,6 +77,29 @@ orange brand accent (#C4421B light / #FF7A4D dark), 24px card radius, layered
 soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
+
+### M13 - Engine contract wired into the manager (Dec 7, 2026) - pushed
+- Merged plan-a-engine 85b7df8 (SQLite store, reload-settings, export/import
+  notes) into plan-ab. Conflicts resolved: ci.yml rebuilt as a deliberate
+  union (engine unit tests + 10k-note speed check + CLI smoke kept; the
+  engine branch's ffmpeg e2e step dropped - the shell integration test covers
+  Notepad end-to-end), NOTICE union, README union, INTERFACE naming line kept.
+- Manager data layer swapped off notes.json onto the engine's commands:
+  list-notes (cached in the shell, forwarded to the UI with body renamed to
+  text), whole-list saves diffed in the shell into add/update/delete-note
+  commands, note-ack tracked per op; notes events refresh the list after
+  every write. Import/Export buttons now ask the engine through native
+  Save/Open file dialogs; the engine's file-ack drives the status line
+  (import skips existing ids, all-or-nothing).
+- Settings save now ends with reload-settings; the ack is the engine's
+  settings-reloaded event. UI copy: "Settings saved and applied" (popup theme
+  and row count fully apply on next start, per the contract).
+- CI: mgr selftest now asserts saved/settings/export/import all true plus
+  engine reloaded; export round trip checks the exported file really contains
+  the ci-selftest note, then imports it back (all ids skipped).
+- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Not proven: list-notes/add/update/delete under a real keyboard session,
+  file dialogs on a real PC, SmartScreen.
 
 ### M12 - Help tab, import/export, sort, duplicate (Dec 7, 2026) - pushed
 - Asked for by Lakshan (Tel 72084787): "Add settings, help docs and other

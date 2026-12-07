@@ -15,7 +15,7 @@ class NativePresenter {
         this.sel := light ? "DDEBFF" : "2F4F7F"
         this.max := settings["maxResults"]
         this.w := 520
-        this.g := Gui("+AlwaysOnTop -Caption +ToolWindow +Border +E0x08000000", "PromptPocket")
+        this.g := Gui("+AlwaysOnTop -Caption +ToolWindow +Border +E0x08000000", "Clavo")
         this.g.BackColor := this.bg
         this.g.MarginX := 0, this.g.MarginY := 0
         this.rows := []

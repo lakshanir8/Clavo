@@ -20,7 +20,6 @@ class Matcher {
             tagStr .= t "`n"
         total := 0
         for tok in tokens {
-            s := 0
             pt := InStr(title, tok), px := InStr(text, tok), pg := InStr(tagStr, tok)
             if !pt && !px && !pg
                 return 0
