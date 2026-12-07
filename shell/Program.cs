@@ -264,6 +264,10 @@ internal sealed class PopupContext : ApplicationContext
 
     internal void ManagerClosed() { _mgr = null; }
 
+    // CI: re-navigate the manager to a specific tab (manager.html#help etc.)
+    // so captured frames prove that section renders.
+    internal void ManagerNavigate(string fragment) => _mgr?.NavigateTo(fragment);
+
     internal JsonElement ReadNotes()
     {
         try
@@ -375,6 +379,9 @@ internal sealed class PopupContext : ApplicationContext
         var settingsOk = false;
         try { settingsOk = File.Exists(SettingsPath) && File.ReadAllText(SettingsPath).Contains("\"maxResults\":7"); } catch { }
         Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "mgr_selftest", ["opened"] = true, ["saved"] = ok, ["settings"] = settingsOk }));
+        // Show the Help tab before quitting so the captured frames prove it renders.
+        _form.BeginInvoke((MethodInvoker)(() => ManagerNavigate("#help")));
+        await Task.Delay(1200);
         await Task.Delay(500);
         _form.BeginInvoke((MethodInvoker)(() => Quit()));
     }
@@ -745,6 +752,11 @@ internal sealed class ManagerForm : Form
             }
         };
         core.Navigate("https://clavo.local/manager.html");
+    }
+
+    internal void NavigateTo(string fragment)
+    {
+        _ctl?.CoreWebView2?.Navigate("https://clavo.local/manager.html" + fragment);
     }
 
     private void PostNotes()

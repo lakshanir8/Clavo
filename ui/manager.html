@@ -22,13 +22,24 @@ try{
       <button class="mg-tab on" data-sec="notes" role="tab">Notes</button>
       <button class="mg-tab" data-sec="add" role="tab">Add</button>
       <button class="mg-tab" data-sec="settings" role="tab">Settings</button>
+      <button class="mg-tab" data-sec="help" role="tab">Help</button>
     </nav>
     <span class="mg-status" id="status"></span>
   </header>
 
   <main>
     <section id="sec-notes" class="mg-sec">
-      <input class="mg-filter" id="filter" type="text" placeholder="Filter notes" autocomplete="off" spellcheck="false">
+      <div class="mg-toolbar">
+        <input class="mg-filter" id="filter" type="text" placeholder="Filter notes" autocomplete="off" spellcheck="false">
+        <select id="sort" title="Sort notes">
+          <option value="default">Default order</option>
+          <option value="newest">Newest first</option>
+          <option value="title">Title A-Z</option>
+        </select>
+        <button type="button" class="mg-btn ghost" id="export">Export</button>
+        <button type="button" class="mg-btn ghost" id="import">Import</button>
+        <input id="import-file" type="file" accept=".json,application/json" hidden>
+      </div>
       <div class="mg-list" id="list"></div>
     </section>
 
@@ -43,6 +54,7 @@ try{
           <button type="submit" class="mg-btn" id="save">Save note</button>
           <button type="button" class="mg-btn ghost" id="reset">Clear</button>
           <button type="button" class="mg-btn danger" id="delete" hidden>Delete</button>
+          <button type="button" class="mg-btn ghost" id="duplicate" hidden>Duplicate</button>
         </div>
       </form>
     </section>
@@ -74,6 +86,28 @@ try{
         </div>
         <p class="mg-hint">Settings are written to settings.json and apply the next time Clavo starts.</p>
       </form>
+    </section>
+
+    <section id="sec-help" class="mg-sec mg-help" hidden>
+      <h2>How Clavo works</h2>
+      <p>Clavo watches what you type and suggests your saved notes that match. Pick a suggestion with the arrow keys and press Tab or Enter to paste it at the caret. Press Esc to dismiss.</p>
+
+      <h2>Trigger modes</h2>
+      <p><b>As you type</b> (default): suggestions appear once you have typed the "suggest after" number of characters. <b>Only after trigger prefix</b>: suggestions appear only after you type the prefix (default ;) followed by your search.</p>
+
+      <h2>Managing notes</h2>
+      <p>Everything on this page edits your notes directly: filter, click a note to edit or delete it, duplicate it, or add a new one. Export downloads all notes as a JSON file (your backup); Import loads such a file back - notes with the same id are replaced, others are added. Notes live in %APPDATA%\PromptPocket\notes.json and never leave your PC.</p>
+
+      <h2>Shortcuts</h2>
+      <p>Pause or resume typing watch from the tray menu, or with the pause hotkey (default Ctrl+Alt+P, changeable in Settings). The tray menu also opens this window and quits Clavo.</p>
+
+      <h2>FAQ</h2>
+      <p><b>Nothing appears while I type.</b> Check the tray menu is not paused, and that the app you type in is not on the excluded list (Settings). Password managers are excluded by default.</p>
+      <p><b>Is anything sent anywhere?</b> No. Notes, settings and logs stay on your PC.</p>
+      <p><b>Where do I back up my notes?</b> Use Export on the Notes tab, or copy notes.json from %APPDATA%\PromptPocket.</p>
+
+      <h2>About</h2>
+      <p>Clavo 0.1.0 - a clipboard popup for fast text snippets. Shell: Clavo.Shell (Windows, WebView2). Engine: PromptPocketEngine (AutoHotkey v2). Design language and fonts per NOTICE.</p>
     </section>
   </main>
 </div>

@@ -67,6 +67,26 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### M12 - Help tab, import/export, sort, duplicate (Dec 7, 2026) - pushed
+- Asked for by Lakshan (Tel 72084787): "Add settings, help docs and other
+  necessary features and functions in the page."
+- Help tab in the manager: how the popup works, trigger modes, managing notes,
+  shortcuts, FAQ (storage location, exclusions, privacy), About (version,
+  shell/engine, NOTICE credits). All sections render client-side.
+- Notes tab toolbar: sort (default / newest first / title A-Z, newest parsed
+  from the slug id timestamp), Export (downloads all notes as clavo-notes.json,
+  the backup), Import (loads such a file; same-id notes replaced, others
+  added, invalid entries skipped with a count, saved through the same
+  validated shell path). Duplicate button on the edit form.
+- manager.html#<tab> selects the initial tab; the CI selftest ends on #help
+  so the captured frames prove the Help section renders.
+- Bug found in pass 2 and fixed: the filter box had no event listener at all -
+  typing in it never filtered the list (broken since M10).
+- Proven: pending this milestone's CI run on lakshanir8/Clavo.
+- Not proven: export download dialog and import file picker on a real PC
+  (WebView2 dialogs; CI saves through the shell path), Help/Settings tab look
+  on a real PC.
+
 ### M11 - Settings section (S4) (Dec 7, 2026) - pushed
 - The manager gains a Settings tab: theme, suggest-after characters, max
   results, trigger mode/prefix, pause hotkey, clipboard restore delay, skip
