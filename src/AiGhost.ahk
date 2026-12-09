@@ -14,6 +14,7 @@ class AiGhost {
         this.pending := false
         this.sentAt := 0
         this.whr := ""
+        this.lastError := ""
         this.timeoutFn := ObjBindMethod(this, "OnTimeout")
     }
 
@@ -79,6 +80,7 @@ class AiGhost {
             SetTimer(this.timeoutFn, -this.timeoutMs)
         } catch as e {
             this.pending := false
+            this.lastError := e.Message " (" e.What " line " e.Line ")"
             this.onDone.Call(id, "", 0, 0)
         }
     }
@@ -109,12 +111,19 @@ class AiGhost {
         ms := A_TickCount - this.sentAt
         text := "", tps := 0
         try {
+            status := this.whr.Status
+            if status != 200 {
+                this.lastError := "http " status
+                this.onDone.Call(id, "", ms, 0)
+                return
+            }
             doc := Json.Parse(this.whr.ResponseText)
             if doc.Has("content")
                 text := doc["content"]
             if doc.Has("timings") && doc["timings"].Has("predicted_per_second")
                 tps := doc["timings"]["predicted_per_second"]
-        } catch {
+        } catch as e {
+            this.lastError := "finish: " e.Message
             text := ""
         }
         this.onDone.Call(id, text, ms, tps)
@@ -125,6 +134,7 @@ class AiGhost {
             return
         this.pending := false
         SetTimer(this.timeoutFn, 0)
+        this.lastError := "winhttp onerror"
         this.onDone.Call(id, "", A_TickCount - this.sentAt, 0)
     }
 

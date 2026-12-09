@@ -213,8 +213,10 @@ class Engine {
             return
         try {
             g := AiGhost.CleanCompletion(text, this.cfg["aiMaxWords"])
-            if g = ""
-                return this.Log(Map("event", "ai-error", "message", "no completion", "ms", ms))
+            if g = "" {
+                why := this.ai.lastError != "" ? this.ai.lastError : "no completion"
+                return this.Log(Map("event", "ai-error", "message", why, "ms", ms))
+            }
             this.aiGhostText := AiGhost.JoinTyped(this.Query, g)
             this.ShowAiGhost(ms, tps)
         } catch as e {
