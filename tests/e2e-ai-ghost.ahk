@@ -104,8 +104,17 @@ got := WaitLog('"event":"ai-ghost"', 45000)
 k2g := A_TickCount - t0
 Check("A: AI ghost arrived", got, "keystroke-to-ghost " k2g " ms; " Diag("A"))
 ms := 0, len := 0, tps := 0
-if RegExMatch(LogText(), '"event":"ai-ghost","ms":(\d+),"tps":([\d.]+),"len":(\d+)', &m)
-    ms := Integer(m[1]), tps := m[2], len := Integer(m[3])
+; Field order in the event JSON is not fixed; parse each field on the ai-ghost line.
+for line in StrSplit(LogText(), "`n") {
+    if !InStr(line, '"event":"ai-ghost"')
+        continue
+    if RegExMatch(line, '"ms":(\d+)', &mm)
+        ms := Integer(mm[1])
+    if RegExMatch(line, '"tps":"?([\d.]+)"?', &mt)
+        tps := mt[1]
+    if RegExMatch(line, '"len":(\d+)', &ml)
+        len := Integer(ml[1])
+}
 Check("A: completion latency measured", got && ms > 0, "request-to-ghost " ms " ms, " tps " tok/s server-side")
 Check("A: ghost text non-empty", got && len > 0, "ghost " len " chars")
 Send("{Tab}")
