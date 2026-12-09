@@ -87,7 +87,7 @@ class Focus {
             return ""
         cls := "", style := 0
         try cls := WinGetClass("ahk_id " h)
-        try style := ControlGetStyle("ahk_id " h)
+        try style := ControlGetStyle(h)   ; control params take a raw HWND ("ahk_id" form fails)
         k := Focus.ClassifyWin32(cls, style)
         if k != ""
             return Map("kind", k, "hwnd", h, "src", "win32")
