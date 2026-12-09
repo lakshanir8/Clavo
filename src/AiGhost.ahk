@@ -63,13 +63,11 @@ class AiGhost {
         this.Cancel()
         this.reqId++
         try {
-            body := Json.Stringify(Map(
-                "prompt", prompt,
-                "n_predict", this.MaxTokens(),
-                "temperature", 0.2,
-                "cache_prompt", true,
-                "stream", false,
-                "stop", ["`n"]))
+            ; Build the body by hand: AHK has no boolean type (true/false are 1/0),
+            ; so Json.Stringify would emit "stream":0, which llama.cpp rejects (400).
+            body := '{"prompt":' Json.Quote(prompt)
+                . ',"n_predict":' this.MaxTokens()
+                . ',"temperature":0.2,"cache_prompt":true,"stream":false,"stop":["\n"]}'
             whr := ComObject("WinHttp.WinHttpRequest.5.1")
             whr.Open("POST", this.endpoint "/completion", true)
             whr.SetRequestHeader("Content-Type", "application/json")
