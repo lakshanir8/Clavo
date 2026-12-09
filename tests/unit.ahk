@@ -10,6 +10,7 @@
 #Include ..\src\Focus.ahk
 #Include ..\src\Presenter.ahk
 #Include ..\src\Engine.ahk
+#Include ..\src\AiGhost.ahk
 ; Unit tests for the pure logic. Writes results to tests\unit-results.txt, exit code = failures.
 
 passed := 0, failed := 0, report := ""
@@ -238,6 +239,32 @@ Check("candidate cut keeps the most used note", cand.Length = 5 && hit)
 su.Close()
 try DirDelete(dirE, 1)
 try DirDelete(dirU, 1)
+
+; --- AI ghost settings and pure logic
+FileDelete(dir "\settings.json")
+FileAppend('{"ghostSource":"ai","aiMaxWords":99,"aiDebounceMs":5}', dir "\settings.json", "UTF-8")
+cfg := Settings.Load(dir "\settings.json")
+Check("ghostSource ai kept", cfg["ghostSource"] = "ai")
+Check("ai limits clamped", cfg["aiMaxWords"] = 40 && cfg["aiDebounceMs"] = 100)
+FileDelete(dir "\settings.json")
+FileAppend('{"ghostSource":"cloud"}', dir "\settings.json", "UTF-8")
+Check("unknown ghostSource coerced to notes", Settings.Load(dir "\settings.json")["ghostSource"] = "notes")
+FileDelete(dir "\settings.json")
+Check("ghostSource default notes", Settings.Load(dir "\settings.json")["ghostSource"] = "notes")
+
+p := AiGhost.BuildPrompt("post about pricing", "The meeting has been moved to", 15)
+Check("ai prompt carries typed text", InStr(p, "User text: The meeting has been moved to"))
+Check("ai prompt carries context", InStr(p, "Context: post about pricing"))
+Check("ai prompt caps words", InStr(p, "at most 15 words"))
+Check("ai prompt works without context", !InStr(AiGhost.BuildPrompt("", "hi there", 15), "Context:"))
+
+Check("ai clean strips quotes", AiGhost.CleanCompletion("'quoted text'", 15) = "quoted text" || AiGhost.CleanCompletion('"quoted text"', 15) = "quoted text")
+Check("ai clean flattens newline", AiGhost.CleanCompletion("line one`nline two", 15) = "line one line two")
+Check("ai clean caps words", AiGhost.CleanCompletion("one two three four five", 3) = "one two three")
+Check("ai clean empty on whitespace", AiGhost.CleanCompletion("  `t ", 15) = "")
+Check("ai join adds a space", AiGhost.JoinTyped("moved to", "next Friday") = " next Friday")
+Check("ai join keeps existing space", AiGhost.JoinTyped("moved to ", "next Friday") = "next Friday")
+Check("ai join no space before punctuation", AiGhost.JoinTyped("moved to", ", next Friday") = ", next Friday")
 
 try DirDelete(dir, 1)
 try DirDelete(dirM, 1)
