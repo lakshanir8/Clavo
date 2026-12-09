@@ -87,6 +87,13 @@ AiSettings(dir) {
 }
 pidA := StartEngine(A_Temp "\pp-ai-a", AiSettings(A_Temp "\pp-ai-a"))
 Check("A: engine starts", WaitLog('"event":"ready"', 8000))
+Diag(tag) {
+    global logf, pidA
+    errf := StrReplace(logf, "events.log", "engine-error.log")
+    err := FileExist(errf) ? FileRead(errf, "UTF-8") : ""
+    alive := ProcessExist(pidA) ? "alive" : "DEAD"
+    return tag ": engine " alive (err != "" ? "; engine-error.log: " StrReplace(err, "`n", " | ") : "")
+}
 WinActivate("ahk_exe notepad.exe")
 Check("A: text field focus detected", WaitLog('"event":"focus"'))
 Check("A: field context captured", WaitLog('"event":"ai-context"'))
@@ -95,7 +102,7 @@ t0 := A_TickCount
 Check("A: model asked after the typing pause", WaitLog('"event":"ai-request"', 10000))
 got := WaitLog('"event":"ai-ghost"', 45000)
 k2g := A_TickCount - t0
-Check("A: AI ghost arrived", got, "keystroke-to-ghost " k2g " ms")
+Check("A: AI ghost arrived", got, "keystroke-to-ghost " k2g " ms; " Diag("A"))
 ms := 0, len := 0, tps := 0
 if RegExMatch(LogText(), '"event":"ai-ghost","ms":(\d+),"tps":([\d.]+),"len":(\d+)', &m)
     ms := Integer(m[1]), tps := m[2], len := Integer(m[3])
@@ -115,13 +122,13 @@ Kill(pidA)
 ; ---------- B. password field: never asked, never completed ----------
 pidB := StartEngine(A_Temp "\pp-ai-b", AiSettings(A_Temp "\pp-ai-b"))
 Check("B: engine starts", WaitLog('"event":"ready"', 8000))
+cReq := CountOf('"event":"ai-request"')
+cPw := CountOf('"reason":"password"')
 g := Gui(, "AiPasswordTest")
 e1 := g.AddEdit("w320 Password")
 g.Show("x700 y120")
 WinActivate("AiPasswordTest")
 Sleep(600)
-cReq := CountOf('"event":"ai-request"')
-cPw := CountOf('"reason":"password"')
 e1.Focus()
 Sleep(400)
 Send("supersecret1")

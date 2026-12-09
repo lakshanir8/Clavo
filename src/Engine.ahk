@@ -136,9 +136,13 @@ class Engine {
         this.Log(Map("event", "focus", "exe", ctx["exe"], "src", det["src"], "mode", this.cfg["focusMode"]))
         if this.AiMode() {
             ; context for the model = current field text; password/readonly/excluded already refused above
-            this.aiCtx := Focus.FieldText(det["hwnd"], this.cfg["aiContextChars"])
-            this.aiGhostText := ""
-            this.Log(Map("event", "ai-context", "chars", StrLen(this.aiCtx)))   ; length only, never the text
+            try {
+                this.aiCtx := Focus.FieldText(det["hwnd"], this.cfg["aiContextChars"])
+                this.aiGhostText := ""
+                this.Log(Map("event", "ai-context", "chars", StrLen(this.aiCtx)))   ; length only, never the text
+            } catch as e {
+                this.Log(Map("event", "ai-error", "message", "context: " e.Message))
+            }
         } else {
             this.Browse(ctx)
         }
@@ -190,11 +194,15 @@ class Engine {
         ctx := Win.ActiveCtx()
         if Win.IsExcluded(ctx, this.cfg["excludeApps"])
             return
-        if !this.ai
-            this.ai := AiGhost(this.cfg, ObjBindMethod(this, "AiDone"))
-        this.aiReqQ := q
-        this.ai.Request(AiGhost.BuildPrompt(this.aiCtx, q, this.cfg["aiMaxWords"]))
-        this.Log(Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx)))
+        try {
+            if !this.ai
+                this.ai := AiGhost(this.cfg, ObjBindMethod(this, "AiDone"))
+            this.aiReqQ := q
+            this.ai.Request(AiGhost.BuildPrompt(this.aiCtx, q, this.cfg["aiMaxWords"]))
+            this.Log(Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx)))
+        } catch as e {
+            this.Log(Map("event", "ai-error", "message", "fire: " e.Message))
+        }
     }
 
     ; Completion arrived (text "" = failed/slow: stay silent, notes ghost is unaffected).
@@ -203,11 +211,15 @@ class Engine {
             return
         if this.Query != this.aiReqQ            ; typed on while the model worked; the newer request owns the ghost
             return
-        g := AiGhost.CleanCompletion(text, this.cfg["aiMaxWords"])
-        if g = ""
-            return this.Log(Map("event", "ai-error", "message", "no completion", "ms", ms))
-        this.aiGhostText := AiGhost.JoinTyped(this.Query, g)
-        this.ShowAiGhost(ms, tps)
+        try {
+            g := AiGhost.CleanCompletion(text, this.cfg["aiMaxWords"])
+            if g = ""
+                return this.Log(Map("event", "ai-error", "message", "no completion", "ms", ms))
+            this.aiGhostText := AiGhost.JoinTyped(this.Query, g)
+            this.ShowAiGhost(ms, tps)
+        } catch as e {
+            this.Log(Map("event", "ai-error", "message", "done: " e.Message))
+        }
     }
 
     ShowAiGhost(ms := 0, tps := 0) {
