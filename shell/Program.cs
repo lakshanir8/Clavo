@@ -99,6 +99,35 @@ internal sealed class PopupContext : ApplicationContext
         }
     }
 
+    // Engine says a typing/search bar was focused. In AI ghost mode, read the
+    // surrounding page text via UI Automation and push it to the engine as the
+    // completion context (memory only; the log records the length, never the text).
+    internal void EngineFocus()
+    {
+        try
+        {
+            if (!File.Exists(SettingsPath)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(SettingsPath));
+            var r = doc.RootElement;
+            var ai = r.TryGetProperty("focusMode", out var fm) && fm.GetString() == "ghost"
+                && r.TryGetProperty("ghostSource", out var gs) && gs.GetString() == "ai";
+            if (!ai) return;
+        }
+        catch { return; }
+        _ = Task.Run(() =>
+        {
+            var t = UiaContext.Read(1200);
+            if (string.IsNullOrWhiteSpace(t)) return;
+            try
+            {
+                using var d = JsonDocument.Parse(JsonSerializer.Serialize(new { cmd = "ai-context", text = t }));
+                SendToEngine(d.RootElement.Clone());
+                Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["event"] = "uia-context", ["chars"] = t.Length }));
+            }
+            catch { }
+        });
+    }
+
     // Tray icon with the right-click menu (Cadence's menu-bar mark equivalent).
     // Pause/Resume and Quit map to the engine's existing commands.
     private void InitTray()
@@ -324,13 +353,20 @@ internal sealed class PopupContext : ApplicationContext
                 "skipPasswordFields" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && (v == 0 || v == 1),
                 "triggerMode" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "always" || p.Value.GetString() == "prefix"),
                 "focusMode" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "off" || p.Value.GetString() == "popup" || p.Value.GetString() == "ghost"),
+                "ghostSource" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "notes" || p.Value.GetString() == "ai"),
+                "aiEndpoint" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() ?? "").StartsWith("http://127.0.0.1"),
+                "aiMaxWords" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 3 && v <= 40,
+                "aiDebounceMs" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 100 && v <= 5000,
+                "aiTimeoutMs" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 1000 && v <= 30000,
+                "aiContextChars" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 0 && v <= 8000,
                 "theme" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "auto" || p.Value.GetString() == "light" || p.Value.GetString() == "dark"),
                 "triggerPrefix" or "pauseHotkey" => p.Value.ValueKind == JsonValueKind.String,
                 "excludeApps" => p.Value.ValueKind == JsonValueKind.Array && p.Value.EnumerateArray().All(a => a.ValueKind == JsonValueKind.String),
                 _ => true, // unknown key: ignored below, as the engine would
             };
             bool known = p.Name is "minChars" or "maxResults" or "clipboardRestoreMs" or "skipPasswordFields"
-                or "triggerMode" or "focusMode" or "theme" or "triggerPrefix" or "pauseHotkey" or "excludeApps";
+                or "triggerMode" or "focusMode" or "ghostSource" or "aiEndpoint" or "aiMaxWords" or "aiDebounceMs"
+                or "aiTimeoutMs" or "aiContextChars" or "theme" or "triggerPrefix" or "pauseHotkey" or "excludeApps";
             if (known && !ok) { _mgr?.PostSettingsAck(false, "bad value for " + p.Name); return; }
             if (known) validated[p.Name] = p.Value.Clone();
         }
@@ -782,6 +818,7 @@ internal sealed class PopupForm : Form
                     Forward(ev);
                     break;
                 case "ready": _ctx.EngineReady = true; break;
+                case "focus": _ctx.EngineFocus(); break;
                 case "paused": _ctx.SetPaused(true); break;
                 case "resumed": _ctx.SetPaused(false); break;
                 case "reloaded": break; // informational (notes count after settings reload)

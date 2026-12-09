@@ -25,6 +25,7 @@ class Engine {
         this.ai := ""                  ; AiGhost client, created lazily (ghostSource "ai")
         this.aiGhostText := ""         ; current AI ghost ("" = none)
         this.aiCtx := ""               ; field/page context for the model (memory only, never logged)
+        this.aiReqQ := ""              ; typed buffer the in-flight request was made for
         this.aiDebounce := ObjBindMethod(this, "AiFire")
     }
 
@@ -191,6 +192,7 @@ class Engine {
             return
         if !this.ai
             this.ai := AiGhost(this.cfg, ObjBindMethod(this, "AiDone"))
+        this.aiReqQ := q
         this.ai.Request(AiGhost.BuildPrompt(this.aiCtx, q, this.cfg["aiMaxWords"]))
         this.Log(Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx)))
     }
@@ -198,6 +200,8 @@ class Engine {
     ; Completion arrived (text "" = failed/slow: stay silent, notes ghost is unaffected).
     AiDone(id, text, ms, tps) {
         if !this.ai || id != this.ai.reqId || this.paused || this.dismissed
+            return
+        if this.Query != this.aiReqQ            ; typed on while the model worked; the newer request owns the ghost
             return
         g := AiGhost.CleanCompletion(text, this.cfg["aiMaxWords"])
         if g = ""

@@ -190,7 +190,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download -R ggml-org/llama.cpp -p llama-b13107-bin-win-cpu-x64.zip --clobber -D llama
+          gh release download b13107 -R ggml-org/llama.cpp -p llama-b13107-bin-win-cpu-x64.zip --clobber -D llama
           Expand-Archive -Force llama\llama-b13107-bin-win-cpu-x64.zip llama\bin
           Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
 
