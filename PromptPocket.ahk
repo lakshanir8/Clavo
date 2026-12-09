@@ -9,6 +9,7 @@
 #Include src\Matcher.ahk
 #Include src\Ranker.ahk
 #Include src\Win.ahk
+#Include src\Focus.ahk
 #Include src\Presenter.ahk
 #Include src\Engine.ahk
 ; Clavo engine. Options:
@@ -78,6 +79,7 @@ if searchQ != "" {
 presenter := headless ? HeadlessPresenter((ev) => Engine.Stdout(Json.Stringify(ev, "", ""))) : NativePresenter(cfg)
 eng := Engine(nstore, cfg, presenter)
 eng.settingsPath := dataDir "\settings.json"
+eng.StartFocusWatch()
 
 ; hidden window that receives UI commands (title "PromptPocketEngine")
 cmdWin := Gui(, "PromptPocketEngine")

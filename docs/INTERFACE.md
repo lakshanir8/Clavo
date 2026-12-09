@@ -9,9 +9,12 @@ A UI only renders. Launch headless: `AutoHotkey64.exe PromptPocket.ahk --headles
 - `{"event":"ready","notes":N,"version":"0.1.0"}`
 - `{"event":"results","query":"depl","selected":1,"x":812,"y":440,"items":[{"id","title","body","tags":[],"apps":[],"score"}]}`
   Sent on show and on every update. Stdout is unbuffered: the event for a keystroke is on stdout within ~30 ms. x,y = caret bottom-left, physical screen pixels (engine is per-monitor DPI aware).
+  With `focusMode: "ghost"` a `results` may carry `"ghost":"rest of the top suggestion"`: render it as one inline grey line at the caret instead of the card. Tab still accepts, arrows still switch the selected item (the ghost follows the selection).
 - `{"event":"caret","caretX":96,"caretY":121,"caretSrc":"gti"}` sent ~50 ms after a `results` event when the caret moved (the target app moves its caret after the key arrives, so the x,y in `results` can be stale). Same coordinate meaning as `results` x,y. Move the popup; items and selection are unchanged.
 - `{"event":"hide"}`, `{"event":"select","selected":2,"id":"..."}`, `{"event":"paste","id":"...","erased":4}`
 - `{"event":"dismiss"}`, `{"event":"paused"}`, `{"event":"resumed"}`, `{"event":"reloaded","notes":N}`
+- `{"event":"focus","exe":"notepad.exe","src":"win32|msaa","mode":"popup|ghost"}` keyboard focus landed on an editable text field (typing/search bar) and focusMode loaded for it. Followed by a `results` (and log `show`) with an empty query: top notes by usage.
+- `{"event":"focus-skip","reason":"password|readonly|excluded|self","exe":"..."}` a field was focused but detection refused it. Password and read-only fields, excluded apps and Clavo's own windows never load suggestions.
 - `{"event":"theme","mode":"system|light|dark"}` (reply to `ready` command)
 - `{"event":"error","message":"..."}`
 
@@ -32,7 +35,7 @@ Commands (WM_COPYDATA, same as above). Fields: `title`, `body` (alias `text`), `
 - Errors: empty body, unknown id, duplicate id -> ok 0 with `error`.
 - `{"cmd":"export-notes","path":"C:\\x\\notes.json"}` writes `{"notes":[{id,title,text,tags,apps}]}` -> `{"event":"file-ack","op":"export","ok":1,"path":"..","count":N}`
 - `{"cmd":"import-notes","path":".."}` adds notes from such a file; existing ids are skipped (never overwritten); all-or-nothing -> `{"event":"file-ack","op":"import","ok":1,"added":N,"skipped":N}` then a fresh `notes` event. Errors: `ok":0,"error":".."`.
-- `reload` and `reload-settings` (same thing) re-read settings.json and apply: theme, minChars, maxResults, triggerMode, triggerPrefix, excludeApps, skipPasswordFields, clipboardRestoreMs, pauseHotkey (re-registered; a bad key keeps the old one). Answer: `{"event":"settings-reloaded","theme":".."}` then `{"event":"reloaded","notes":N}`. A broken settings.json keeps the running values and emits an `error` event. The native popup's own theme and row count apply on next start.
+- `reload` and `reload-settings` (same thing) re-read settings.json and apply: theme, minChars, maxResults, triggerMode, triggerPrefix, focusMode, excludeApps, skipPasswordFields, clipboardRestoreMs, pauseHotkey (re-registered; a bad key keeps the old one). Answer: `{"event":"settings-reloaded","theme":".."}` then `{"event":"reloaded","notes":N}`. A broken settings.json keeps the running values and emits an `error` event. The native popup's own theme and row count apply on next start.
 
 ## Rules for the UI window
 Non-activating (WS_EX_NOACTIVATE, TOOLWINDOW, TOPMOST). Focus must stay in the target app.
@@ -43,3 +46,6 @@ Keys (Tab/Shift+Tab accept, Up/Down, Esc) are handled by the engine, not the UI.
 
 ## Data
 `notes.json` (user edited), `usage.json` (engine written, atomic), `settings.json` (defaults written on first run).
+
+## Typing-bar detection (settings.json `focusMode`)
+`"off"` (only typing triggers suggestions) | `"popup"` (default: focusing a typing or search bar in any app loads the popup with the top notes, empty query) | `"ghost"` (same detection, but one inline ghost suggestion at the caret instead of the card; it completes the typed prefix when the note starts with it). Detection: Win32 edit classes first, MSAA (`oleacc`) fallback for browser-style apps, polled every 200 ms on focus change only. Password and read-only fields, `excludeApps` and Clavo's own windows are skipped.

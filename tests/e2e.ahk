@@ -147,6 +147,7 @@ hdata := A_Temp "\pp-e2e-headless"
 try DirDelete(hdata, 1)
 DirCreate(hdata)
 FileCopy(root "\sample\e2e-notes.json", hdata "\notes.json")
+FileAppend('{"focusMode":"off"}', hdata "\settings.json", "UTF-8")   ; one results event per keystroke: no browse event on focus
 hout := hdata "\stdout.log"
 Run(Format('{1} /c ""{2}" "{3}\PromptPocket.ahk" --data "{4}" --headless --nogui > "{5}""', A_ComSpec, ahk, root, hdata, hout), , "Hide", &hpid)
 t0 := A_TickCount

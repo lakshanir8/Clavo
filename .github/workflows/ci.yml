@@ -66,6 +66,14 @@ jobs:
           if (Test-Path tests\e2e-results.txt) { Get-Content tests\e2e-results.txt }
           exit $p.ExitCode
 
+      - name: "Focus detect e2e (typing/search bar -> popup or ghost; password/readonly skipped)"
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "tests\e2e-focus.ahk","$PWD\ahk\AutoHotkey64.exe" -PassThru
+          if (-not $p.WaitForExit(150000)) { $p.Kill() }
+          if (Test-Path tests\e2e-focus-results.txt) { Get-Content tests\e2e-focus-results.txt }
+          exit $p.ExitCode
+
       - name: Publish shell
         run: |
           dotnet publish shell/PromptPocket.Shell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
@@ -155,6 +163,7 @@ jobs:
             e2e.mp4
             ffmpeg.log
             e2e-data/
+            tests/e2e-focus-results.txt
             engine-events.log
             shell-events.ndjson
             tray-events.log

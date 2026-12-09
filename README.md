@@ -68,7 +68,8 @@ CI builds the shell and runs everything on `windows-latest` in one job:
 engine unit tests, then the integration test (`tests/integration-ui.ahk`):
 real Notepad, the real engine driving the real shell popup, typed trigger
 "depl", Tab paste asserted in Notepad, Esc dismiss, screen frames uploaded as
-artifacts.
+artifacts. `tests/e2e-focus.ahk` covers typing-bar detection (focus loads the
+popup or the ghost per focusMode; password and read-only fields skipped).
 
 ## Design
 
@@ -77,6 +78,31 @@ orange brand accent (#C4421B light / #FF7A4D dark), 24px card radius, layered
 soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
+
+### M14 - Typing-bar detection: popup or inline ghost on field focus (Dec 9, 2026) - pushed
+- The engine watches keyboard focus (200 ms poll, acts only on focus change):
+  any editable text field - a typing bar or a search bar - loads Clavo before
+  you type. Detection: Win32 edit classes first (Edit, RichEdit family,
+  Scintilla), MSAA (`oleacc`) fallback for browser-style apps (role
+  ROLE_SYSTEM_TEXT). New module `src/Focus.ahk`.
+- `settings.json` `focusMode` picks what loads (manager Settings tab has the
+  same choice): `"popup"` (default) opens the popup with the top notes by
+  usage (empty query); `"ghost"` shows one inline grey suggestion at the
+  caret that completes the typed prefix, Tab accepts, arrows switch matches;
+  `"off"` disables detection. Unknown values are coerced to off.
+- Ghost rendering: native presenter overlays click-through grey text at the
+  caret; the WebView2 popup renders a single ghost line (results event gains
+  an optional `"ghost"` field; see docs/INTERFACE.md).
+- Skips, always: password fields (Win32 ES_PASSWORD and MSAA PROTECTED state,
+  on top of the existing skipPasswordFields check), read-only fields,
+  excludeApps, and Clavo's own windows. Logged as `focus-skip` events.
+- Proven: CI run PENDING (unit: classifiers, focusMode parsing, ghost text;
+  e2e-focus: focus -> browse popup, Tab paste with nothing typed, password
+  and read-only fields skipped, ghost prefix completion, off mode silent).
+- Not proven: MSAA detection inside real Chrome/Edge/Start-menu search bars
+  (CI covers native Win32 fields); the native ghost overlay's visual look on
+  a real machine; browser password fields (excluded by state bit, untested
+  against a live browser).
 
 ### Pass 2 - cleanup remainder, demo video refreshed (Dec 7, 2026) - pushed
 - Line-by-line review of the remaining UI files: popup.js, index.html,

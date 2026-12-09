@@ -76,6 +76,13 @@ try{
           </select>
         </label>
         <label>Trigger prefix <input id="s-triggerprefix" type="text" maxlength="4"></label>
+        <label>When a typing or search bar is focused
+          <select id="s-focusmode">
+            <option value="off">Do nothing</option>
+            <option value="popup">Open the popup with top notes</option>
+            <option value="ghost">Show an inline ghost suggestion</option>
+          </select>
+        </label>
         <label>Pause/resume hotkey (AHK syntax, e.g. ^!p) <input id="s-pausehotkey" type="text"></label>
         <label>Clipboard restore delay (ms) <input id="s-clipboard" type="number" min="0" step="50"></label>
         <label class="mg-check"><input id="s-skippw" type="checkbox"> Skip password fields</label>
@@ -93,6 +100,9 @@ try{
 
       <h2>Trigger modes</h2>
       <p><b>As you type</b> (default): suggestions appear once you have typed the "suggest after" number of characters. <b>Only after trigger prefix</b>: suggestions appear only after you type the prefix (default ;) followed by your search.</p>
+
+      <h2>Typing-bar detection</h2>
+      <p>Clavo can notice when you click into a typing or search bar in any app and act before you type: <b>Open the popup with top notes</b> shows your most-used notes at the caret; <b>inline ghost suggestion</b> shows a single grey completion at the caret instead of the card - press Tab to take it, arrow keys switch between matches; <b>Do nothing</b> turns detection off. Password and read-only fields, and the apps in the never-suggest list, are always skipped.</p>
 
       <h2>Managing notes</h2>
       <p>Everything on this page edits your notes directly: filter, click a note to edit or delete it, duplicate it, or add a new one. Export saves all notes to a JSON file you choose (your backup); Import loads such a file back - notes whose id already exists are skipped. Notes live in %APPDATA%\PromptPocket\notes.json and never leave your PC.</p>

@@ -19,6 +19,9 @@ class Engine {
         this.lastPos := Map()
         this.settingsPath := ""
         this.repos := ObjBindMethod(this, "Reposition")
+        this.focusHwnd := 0            ; focused control the popup was last loaded for
+        this.focusTimerOn := false
+        this.focusPoll := ObjBindMethod(this, "PollFocus")
     }
 
     Query => this.Join(this.chars)
@@ -79,6 +82,82 @@ class Engine {
         this.Hide()
     }
 
+    ; ---- focus watch (typing bar / search bar detection) --------------------
+    ; Started by the entry point, never inside unit tests.
+    StartFocusWatch() {
+        if this.focusTimerOn
+            return
+        if this.cfg["focusMode"] = "popup" || this.cfg["focusMode"] = "ghost" {
+            SetTimer(this.focusPoll, 200)
+            this.focusTimerOn := true
+        }
+    }
+
+    StopFocusWatch() {
+        if this.focusTimerOn {
+            SetTimer(this.focusPoll, 0)
+            this.focusTimerOn := false
+        }
+    }
+
+    ; Every 200 ms: has keyboard focus moved to another control? On a new editable
+    ; text field (any app), load the popup with top notes or an inline ghost, per
+    ; focusMode. Password and read-only fields, excluded apps and our own shell are skipped.
+    PollFocus() {
+        if this.paused || this.busy
+            return
+        det := Focus.Detect()
+        id := det ? det["hwnd"] : 0
+        if id = this.focusHwnd
+            return
+        this.focusHwnd := id
+        this.Reset()                 ; leaving a field clears the buffer and any popup
+        if !det
+            return
+        ctx := Win.ActiveCtx()
+        if det["kind"] != "edit"
+            return this.Log(Map("event", "focus-skip", "reason", det["kind"], "exe", ctx["exe"]))
+        if StrLower(ctx["exe"]) = "clavo.exe"
+            return this.Log(Map("event", "focus-skip", "reason", "self"))
+        if Win.IsExcluded(ctx, this.cfg["excludeApps"])
+            return this.Log(Map("event", "focus-skip", "reason", "excluded", "exe", ctx["exe"]))
+        if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
+            return this.Log(Map("event", "focus-skip", "reason", "password", "exe", ctx["exe"]))
+        this.Log(Map("event", "focus", "exe", ctx["exe"], "src", det["src"], "mode", this.cfg["focusMode"]))
+        this.Browse(ctx)
+    }
+
+    ; Empty-query load on field focus: top notes by usage (Ranker treats "" as browse).
+    Browse(ctx) {
+        try items := Ranker.Rank(this.store, "", ctx, this.cfg["maxResults"])
+        catch as e {
+            this.lastError := e.Message
+            this.Log(Map("event", "error", "message", e.Message))
+            return
+        }
+        if items.Length = 0
+            return
+        this.items := items
+        this.sel := 1
+        this.Show("")
+    }
+
+    ; Inline ghost text for the selected item: the rest of the note after the typed
+    ; prefix, or the whole first line when nothing/else is typed. "" = no ghost.
+    GhostText(q) {
+        if this.items.Length = 0
+            return ""
+        t := this.items[this.sel]["text"]
+        g := (q != "" && StrLower(SubStr(t, 1, StrLen(q))) = StrLower(q)) ? SubStr(t, StrLen(q) + 1) : t
+        g := StrReplace(StrReplace(g, "`r", ""), "`n", " ⏎ ")
+        return StrLen(g) > 60 ? SubStr(g, 1, 59) "…" : g
+    }
+
+    SyncGhost() {
+        if this.ui.HasOwnProp("ghost")
+            this.ui.ghost := this.cfg["focusMode"] = "ghost" ? this.GhostText(this.TriggerQuery()) : ""
+    }
+
     ; ---- core ---------------------------------------------------------
     TriggerQuery() {
         q := this.Query
@@ -124,11 +203,16 @@ class Engine {
         this.visible := true
         if this.ui.HasOwnProp("query")
             this.ui.query := q
+        this.SyncGhost()
         this.lastPos := pos
         this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
         SetTimer(this.repos, -50)
         ev := Map("event", "show", "query", q, "selected", this.sel, "top", this.items[1]["id"], "count", this.items.Length,
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"])
+        if q = ""
+            ev["browse"] := 1
+        if this.ui.HasOwnProp("ghost") && this.ui.ghost != ""
+            ev["ghost"] := this.ui.ghost
         if this.ui.HasOwnProp("rect") && IsObject(this.ui.rect) {
             r := this.ui.rect
             ev["popX"] := r["x"], ev["popY"] := r["y"], ev["popW"] := r["w"], ev["popH"] := r["h"]
@@ -173,6 +257,7 @@ class Engine {
         n := this.items.Length
         this.sel := Mod(this.sel - 1 + d + n, n) + 1
         pos := Win.CaretPos()
+        this.SyncGhost()
         this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
         this.Log(Map("event", "select", "selected", this.sel, "id", this.items[this.sel]["id"]))
     }
@@ -181,6 +266,7 @@ class Engine {
         if this.visible && i >= 1 && i <= this.items.Length {
             this.sel := i
             pos := Win.CaretPos()
+            this.SyncGhost()
             this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
         }
     }
@@ -234,7 +320,7 @@ class Engine {
             this.Log(Map("event", "error", "message", "settings.json ignored, kept current settings: " Settings.loadError))
             return
         }
-        for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs"]
+        for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs", "focusMode"]
             this.cfg[k] := new[k]
         if new["pauseHotkey"] != this.cfg["pauseHotkey"] {
             old := this.cfg["pauseHotkey"]
@@ -248,6 +334,9 @@ class Engine {
                 this.cfg["pauseHotkey"] := new["pauseHotkey"]
             }
         }
+        this.StopFocusWatch()
+        this.StartFocusWatch()
+        this.focusHwnd := 0            ; re-detect the current field under the new mode
         this.Reset()
         this.Log(Map("event", "settings-reloaded", "theme", this.cfg["theme"] = "auto" ? "system" : this.cfg["theme"]))
     }

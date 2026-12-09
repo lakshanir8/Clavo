@@ -7,6 +7,7 @@
 #Include ..\src\Matcher.ahk
 #Include ..\src\Ranker.ahk
 #Include ..\src\Win.ahk
+#Include ..\src\Focus.ahk
 #Include ..\src\Presenter.ahk
 #Include ..\src\Engine.ahk
 ; Unit tests for the pure logic. Writes results to tests\unit-results.txt, exit code = failures.
@@ -137,6 +138,13 @@ sd.Close()
 ; --- settings
 cfg := Settings.Load(dir "\settings.json")
 Check("settings defaults written", cfg["maxResults"] = 5 && FileExist(dir "\settings.json"))
+Check("focusMode default is popup", cfg["focusMode"] = "popup")
+FileDelete(dir "\settings.json")
+FileAppend('{"focusMode":"ghost"}', dir "\settings.json", "UTF-8")
+Check("focusMode ghost kept", Settings.Load(dir "\settings.json")["focusMode"] = "ghost")
+FileDelete(dir "\settings.json")
+FileAppend('{"focusMode":"nonsense"}', dir "\settings.json", "UTF-8")
+Check("unknown focusMode coerced to off", Settings.Load(dir "\settings.json")["focusMode"] = "off")
 FileDelete(dir "\settings.json")
 FileAppend('{"maxResults":99,"minChars":"x","theme":"dark"}', dir "\settings.json", "UTF-8")
 cfg := Settings.Load(dir "\settings.json")
@@ -147,6 +155,18 @@ FileAppend('{"maxResults": 3,, broken', dir "\settings.json", "UTF-8")
 cfg := Settings.Load(dir "\settings.json")
 Check("broken settings.json falls back to defaults", cfg["maxResults"] = 5 && Settings.loadError != "" && FileExist(dir "\settings.json"))
 
+; --- focus classification (typing bar / search bar detection)
+Check("win32 plain Edit is editable", Focus.ClassifyWin32("Edit", 0) = "edit")
+Check("win32 RichEdit family is editable", Focus.ClassifyWin32("RichEditD2DPT", 0) = "edit" && Focus.ClassifyWin32("RICHEDIT50W", 0) = "edit")
+Check("win32 password style wins", Focus.ClassifyWin32("Edit", 0x20) = "password" && Focus.ClassifyWin32("Edit", 0x820) = "password")
+Check("win32 read-only style", Focus.ClassifyWin32("Edit", 0x800) = "readonly")
+Check("win32 unknown class is not editable", Focus.ClassifyWin32("Chrome_RenderWidgetHostHWND", 0) = "" && Focus.ClassifyWin32("Button", 0) = "")
+Check("msaa text role is editable", Focus.ClassifyMsaa(42, 0) = "edit")
+Check("msaa protected is password", Focus.ClassifyMsaa(42, 0x20000000) = "password")
+Check("msaa read-only", Focus.ClassifyMsaa(42, 0x40) = "readonly")
+Check("msaa unavailable is nothing", Focus.ClassifyMsaa(42, 0x1) = "")
+Check("msaa non-text role is nothing", Focus.ClassifyMsaa(43, 0) = "")
+
 ; --- engine note commands (headless manager contract) and candidate cut
 dirE := A_Temp "\pp-unit-eng-" A_TickCount
 DirCreate(dirE)
@@ -156,6 +176,15 @@ ecfg := Settings.Defaults()
 ecfg["logFile"] := dirE "\events.log"
 fake := {Render: (*) => 0, Hide: (*) => 0}
 en := Engine(se, ecfg, fake)
+
+; --- engine ghost text
+en.items := [Map("id", "deploy", "title", "Deploy command", "text", "npm run deploy -- --prod", "tags", [], "apps", [], "score", 1)]
+en.sel := 1
+Check("ghost completes the typed prefix", en.GhostText("np") = "m run deploy -- --prod")
+Check("ghost is the full note without a prefix", en.GhostText("zzz") = "npm run deploy -- --prod" && en.GhostText("") = "npm run deploy -- --prod")
+Check("ghost is empty once fully typed", en.GhostText("npm run deploy -- --prod") = "")
+en.items := []
+Check("ghost is empty with no items", en.GhostText("np") = "")
 en.Command('{"cmd":"add-note","id":"t1","title":"Zebra","body":"stripes forever","tags":["animal"]}')
 en.Command('{"cmd":"add-note","id":"t1","body":"dup"}')
 en.Command('{"cmd":"update-note","id":"t1","body":"stripes and more"}')

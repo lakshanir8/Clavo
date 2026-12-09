@@ -142,6 +142,7 @@
     document.getElementById('s-minchars').value = v.minChars != null ? v.minChars : 2;
     document.getElementById('s-maxresults').value = v.maxResults != null ? v.maxResults : 5;
     document.getElementById('s-triggermode').value = v.triggerMode || 'always';
+    document.getElementById('s-focusmode').value = v.focusMode || 'popup';
     document.getElementById('s-triggerprefix').value = v.triggerPrefix != null ? v.triggerPrefix : ';';
     document.getElementById('s-pausehotkey').value = v.pauseHotkey || '';
     document.getElementById('s-clipboard').value = v.clipboardRestoreMs != null ? v.clipboardRestoreMs : 450;
@@ -157,6 +158,7 @@
       minChars: Number(document.getElementById('s-minchars').value),
       maxResults: Number(document.getElementById('s-maxresults').value),
       triggerMode: document.getElementById('s-triggermode').value,
+      focusMode: document.getElementById('s-focusmode').value,
       triggerPrefix: document.getElementById('s-triggerprefix').value,
       pauseHotkey: document.getElementById('s-pausehotkey').value.trim(),
       clipboardRestoreMs: Number(document.getElementById('s-clipboard').value),

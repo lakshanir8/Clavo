@@ -9,7 +9,7 @@
   'use strict';
 
   var MAX_ROWS = 10;  // engine clamps maxResults to 1..10; never hide a returned row
-  var state = { items: [], query: '', selected: 1, visible: false };
+  var state = { items: [], query: '', selected: 1, visible: false, ghost: '' };
 
   var list = document.getElementById('list');
   var input = document.getElementById('q');
@@ -59,6 +59,17 @@
   }
 
   function render() {
+    var card = document.getElementById('card');
+    if (card) card.classList.toggle('ghost', !!state.ghost);
+    if (state.ghost) {
+      // inline ghost suggestion: one grey line, Tab accepts (engine owns the paste)
+      list.innerHTML = '<div class="pp-ghostline"><span class="pp-ghosttext">' + esc(state.ghost) + '</span><span class="pp-kbd">Tab</span></div>';
+      var gh = document.getElementById('hero');
+      if (gh) gh.style.display = 'none';
+      count.textContent = '';
+      reportSize();
+      return;
+    }
     var items = state.items.slice(0, MAX_ROWS);
     var html = '';
     if (!items.length) {
@@ -109,12 +120,14 @@
       case 'results':
         state.items = Array.isArray(msg.items) ? msg.items : [];
         state.query = typeof msg.query === 'string' ? msg.query : '';
+        state.ghost = (typeof msg.ghost === 'string') ? msg.ghost : '';
         state.selected = Math.max(1, Math.min(msg.selected || 1, Math.max(state.items.length, 1)));
         state.visible = true;
         render();
         break;
       case 'hide':
         state.visible = false;
+        state.ghost = '';
         break;
       case 'theme':
         window.__ppTheme = msg.mode || 'system';

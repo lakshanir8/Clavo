@@ -9,6 +9,7 @@ class Settings {
         "maxResults", 5,
         "triggerMode", "always",      ; "always" = as you type, "prefix" = only after triggerPrefix
         "triggerPrefix", ";",
+        "focusMode", "popup",          ; typing/search bar focused: "off" | "popup" (top notes) | "ghost" (inline suggestion)
         "theme", "auto",              ; auto | light | dark
         "pauseHotkey", "^!p",
         "skipPasswordFields", 1,
@@ -46,6 +47,8 @@ class Settings {
         }
         s["minChars"] := Max(1, Integer(s["minChars"]))
         s["maxResults"] := Min(10, Max(1, Integer(s["maxResults"])))
+        if s["focusMode"] != "off" && s["focusMode"] != "popup" && s["focusMode"] != "ghost"
+            s["focusMode"] := "off"                        ; unknown value: feature stays off
         return s
     }
 }

@@ -137,3 +137,12 @@ body{
   .pp-card{animation:none}
   .pp-row, .pp-chip, .pp-ic, .pp-ic svg{transition:none}
 }
+
+/* ghost mode: one inline suggestion line, no popup chrome */
+.pp-card.ghost{width:auto; max-width:520px; border-radius:var(--r-control)}
+.pp-card.ghost .pp-search, .pp-card.ghost .pp-hero, .pp-card.ghost .pp-foot{display:none}
+.pp-ghostline{display:flex; align-items:center; gap:10px; padding:8px 14px}
+.pp-ghosttext{
+  font:italic 14px var(--font-text); color:var(--ink-3);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:440px;
+}

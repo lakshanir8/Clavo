@@ -323,13 +323,14 @@ internal sealed class PopupContext : ApplicationContext
                 "clipboardRestoreMs" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && v >= 0,
                 "skipPasswordFields" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var v) && (v == 0 || v == 1),
                 "triggerMode" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "always" || p.Value.GetString() == "prefix"),
+                "focusMode" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "off" || p.Value.GetString() == "popup" || p.Value.GetString() == "ghost"),
                 "theme" => p.Value.ValueKind == JsonValueKind.String && (p.Value.GetString() == "auto" || p.Value.GetString() == "light" || p.Value.GetString() == "dark"),
                 "triggerPrefix" or "pauseHotkey" => p.Value.ValueKind == JsonValueKind.String,
                 "excludeApps" => p.Value.ValueKind == JsonValueKind.Array && p.Value.EnumerateArray().All(a => a.ValueKind == JsonValueKind.String),
                 _ => true, // unknown key: ignored below, as the engine would
             };
             bool known = p.Name is "minChars" or "maxResults" or "clipboardRestoreMs" or "skipPasswordFields"
-                or "triggerMode" or "theme" or "triggerPrefix" or "pauseHotkey" or "excludeApps";
+                or "triggerMode" or "focusMode" or "theme" or "triggerPrefix" or "pauseHotkey" or "excludeApps";
             if (known && !ok) { _mgr?.PostSettingsAck(false, "bad value for " + p.Name); return; }
             if (known) validated[p.Name] = p.Value.Clone();
         }

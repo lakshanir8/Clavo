@@ -29,6 +29,15 @@ class NativePresenter {
         }
         this.shown := false
         this.rect := ""
+        ; inline ghost: click-through grey text overlaid at the caret (ghost focus mode)
+        this.ghost := ""
+        this.gg := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x20", "ClavoGhost")
+        this.gg.BackColor := "EA00EA"
+        this.gg.MarginX := 0, this.gg.MarginY := 0
+        this.gtext := this.gg.AddText("c808080 BackgroundTrans", "")
+        this.gtext.SetFont("s11 italic", "Segoe UI")
+        WinSetTransColor("EA00EA", this.gg.Hwnd)
+        this.gshown := false
     }
 
     static Flat(s, n) {
@@ -37,6 +46,23 @@ class NativePresenter {
     }
 
     Render(items, selected, x, y) {
+        if this.ghost != "" {
+            if this.shown {
+                this.g.Hide()
+                this.shown := false
+            }
+            this.gtext.Text := this.ghost
+            w := 12 + StrLen(this.ghost) * 8   ; text controls do not auto-grow on .Text; estimate
+            this.gtext.Move(0, 0, w, 22)
+            this.gg.Show("NoActivate x" x " y" Max(0, y - 24) " w" w " h22")
+            this.gshown := true
+            this.rect := Map("x", x, "y", Max(0, y - 24), "w", w, "h", 22)
+            return
+        }
+        if this.gshown {
+            this.gg.Hide()
+            this.gshown := false
+        }
         for i, r in this.rows {
             if i > items.Length {
                 r[1].Visible := false, r[2].Visible := false
@@ -67,6 +93,10 @@ class NativePresenter {
     }
 
     Hide() {
+        if this.gshown {
+            this.gg.Hide()
+            this.gshown := false
+        }
         if this.shown {
             this.g.Hide()
             this.shown := false
@@ -78,14 +108,18 @@ class HeadlessPresenter {
     __New(emit) {
         this.emit := emit
         this.query := ""
+        this.ghost := ""
     }
-    ; query is attached by the engine through this.query before Render
+    ; query and ghost are attached by the engine before Render
     Render(items, selected, x, y) {
         out := []
         for it in items
             out.Push(Map("id", it["id"], "title", it["title"], "body", it["text"],
                 "tags", it["tags"], "apps", it["apps"], "score", it["score"]))
-        this.emit.Call(Map("event", "results", "query", this.query, "selected", selected, "x", x, "y", y, "items", out))
+        ev := Map("event", "results", "query", this.query, "selected", selected, "x", x, "y", y, "items", out)
+        if this.ghost != ""
+            ev["ghost"] := this.ghost
+        this.emit.Call(ev)
     }
     Hide() => this.emit.Call(Map("event", "hide"))
 }
