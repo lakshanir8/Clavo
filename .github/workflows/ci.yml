@@ -200,7 +200,7 @@ jobs:
           Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -OutFile model.gguf
           Get-Item model.gguf | Select-Object Name,Length
 
-      - name: Start llama-server and wait for health
+      - name: "AI ghost: server + benchmark + e2e (one step: the runner reaps step-spawned processes)"
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
@@ -213,9 +213,6 @@ jobs:
           if (-not $ok) { Write-Host "SERVER NOT READY"; Get-Content server.err.txt -Tail 40 -ErrorAction SilentlyContinue; exit 1 }
           "server pid $($srv.Id) ready after $($i*2)s"
 
-      - name: "Inference benchmark (measured tok/s, request->completion, RAM)"
-        shell: pwsh
-        run: |
           $prompt = "Continue the user's text with at most 10 words. Reply with only the continuation: no quotes, no explanation, no repetition of the user's text.`nUser text: The meeting has been moved to`nContinuation:"
           $body = @{prompt=$prompt; n_predict=28; temperature=0.2; cache_prompt=$true} | ConvertTo-Json
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -229,9 +226,6 @@ jobs:
           Get-Process llama-server | Select-Object Id,WorkingSet64,PeakWorkingSet64 | Format-List
           "BENCH content_sample_len=$($r2.content.Length)"
 
-      - name: "AI ghost e2e (Notepad typing -> local-model ghost -> Tab; password skipped) with screen recording"
-        shell: pwsh
-        run: |
           choco install ffmpeg -y --no-progress | Select-Object -Last 1
           $rec = Start-Process ffmpeg -ArgumentList "-nostdin","-y","-t","120","-f","gdigrab","-framerate","10","-i","desktop","-pix_fmt","yuv420p","-movflags","frag_keyframe+empty_moov","ai-ghost.mp4" -PassThru -RedirectStandardError ai-ffmpeg.log
           Start-Sleep 2
@@ -242,6 +236,7 @@ jobs:
           Copy-Item "$env:TEMP\pp-ai-a\events.log" ai-e2e-data\events-a.log -ErrorAction SilentlyContinue
           Copy-Item "$env:TEMP\pp-ai-b\events.log" ai-e2e-data\events-b.log -ErrorAction SilentlyContinue
           Get-Process llama-server -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64 | Format-List
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
           if (Test-Path tests\e2e-ai-ghost-results.txt) { Get-Content tests\e2e-ai-ghost-results.txt }
           exit $p.ExitCode
 
