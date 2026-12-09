@@ -1,8 +1,10 @@
 #Requires AutoHotkey v2.0
-; AI ghost: async completion client for a local llama.cpp server (llama-server /completion).
+; AI ghost: completion client for a local llama.cpp server (llama-server /completion).
 ; The model runs on the user's own machine; text never leaves the PC and is never logged.
-; BuildPrompt/CleanCompletion/JoinTyped are pure and unit-tested; the HTTP layer is async
-; (WinHTTP events) so typing is never blocked, and a new request cancels the old one.
+; BuildPrompt/CleanCompletion/JoinTyped are pure and unit-tested. The HTTP layer is
+; async WITHOUT COM event sinks (WinHttpRequest connection points fail with
+; E_NOINTERFACE on some systems): Send() returns at once and a 60 ms timer polls
+; WaitForResponse(0), so typing is never blocked and a new request cancels the old one.
 
 class AiGhost {
     __New(cfg, onDone) {
@@ -15,7 +17,7 @@ class AiGhost {
         this.sentAt := 0
         this.whr := ""
         this.lastError := ""
-        this.timeoutFn := ObjBindMethod(this, "OnTimeout")
+        this.pollFn := ObjBindMethod(this, "Poll")
     }
 
     ; words are the user-facing unit; give the server headroom (~2 tokens/word)
@@ -60,7 +62,6 @@ class AiGhost {
     Request(prompt) {
         this.Cancel()
         this.reqId++
-        id := this.reqId
         try {
             body := Json.Stringify(Map(
                 "prompt", prompt,
@@ -72,21 +73,20 @@ class AiGhost {
             whr := ComObject("WinHttp.WinHttpRequest.5.1")
             whr.Open("POST", this.endpoint "/completion", true)
             whr.SetRequestHeader("Content-Type", "application/json")
+            whr.Send(body)
             this.whr := whr
-            ComObjConnect(whr, AiGhost.Sink(this, id))
             this.pending := true
             this.sentAt := A_TickCount
-            whr.Send(body)
-            SetTimer(this.timeoutFn, -this.timeoutMs)
+            SetTimer(this.pollFn, 60)
         } catch as e {
             this.pending := false
             this.lastError := e.Message " (" e.What " line " e.Line ")"
-            this.onDone.Call(id, "", 0, 0)
+            this.onDone.Call(this.reqId, "", 0, 0)
         }
     }
 
     Cancel() {
-        SetTimer(this.timeoutFn, 0)
+        SetTimer(this.pollFn, 0)
         if this.pending {
             try this.whr.Abort()
             this.pending := false
@@ -94,28 +94,36 @@ class AiGhost {
         this.reqId++                 ; any in-flight response is now stale
     }
 
-    OnTimeout() {
+    ; 60 ms heartbeat: response ready? timed out?
+    Poll() {
         if !this.pending
+            return SetTimer(this.pollFn, 0)
+        if A_TickCount - this.sentAt > this.timeoutMs {
+            try this.whr.Abort()
+            this.pending := false
+            SetTimer(this.pollFn, 0)
+            this.lastError := "timeout"
+            return this.onDone.Call(this.reqId, "", this.timeoutMs, 0)
+        }
+        done := false
+        try done := this.whr.WaitForResponse(0)
+        catch as e {
+            this.pending := false
+            SetTimer(this.pollFn, 0)
+            this.lastError := "poll: " e.Message
+            return this.onDone.Call(this.reqId, "", A_TickCount - this.sentAt, 0)
+        }
+        if !done
             return
-        id := this.reqId
-        try this.whr.Abort()
         this.pending := false
-        this.onDone.Call(id, "", this.timeoutMs, 0)
-    }
-
-    Finish(id) {
-        if id != this.reqId || !this.pending
-            return
-        this.pending := false
-        SetTimer(this.timeoutFn, 0)
+        SetTimer(this.pollFn, 0)
         ms := A_TickCount - this.sentAt
         text := "", tps := 0
         try {
             status := this.whr.Status
             if status != 200 {
                 this.lastError := "http " status
-                this.onDone.Call(id, "", ms, 0)
-                return
+                return this.onDone.Call(this.reqId, "", ms, 0)
             }
             doc := Json.Parse(this.whr.ResponseText)
             if doc.Has("content")
@@ -123,28 +131,9 @@ class AiGhost {
             if doc.Has("timings") && doc["timings"].Has("predicted_per_second")
                 tps := doc["timings"]["predicted_per_second"]
         } catch as e {
-            this.lastError := "finish: " e.Message
+            this.lastError := "read: " e.Message
             text := ""
         }
-        this.onDone.Call(id, text, ms, tps)
-    }
-
-    Fail(id) {
-        if id != this.reqId
-            return
-        this.pending := false
-        SetTimer(this.timeoutFn, 0)
-        this.lastError := "winhttp onerror"
-        this.onDone.Call(id, "", A_TickCount - this.sentAt, 0)
-    }
-
-    ; WinHTTP async event sink
-    class Sink {
-        __New(owner, id) {
-            this.owner := owner
-            this.id := id
-        }
-        OnResponseFinished(*) => this.owner.Finish(this.id)
-        OnError(*) => this.owner.Fail(this.id)
+        this.onDone.Call(this.reqId, text, ms, tps)
     }
 }
