@@ -96,7 +96,7 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 - Skips, always: password fields (Win32 ES_PASSWORD and MSAA PROTECTED state,
   on top of the existing skipPasswordFields check), read-only fields,
   excludeApps, and Clavo's own windows. Logged as `focus-skip` events.
-- Proven: CI run PENDING (unit: classifiers, focusMode parsing, ghost text;
+- Proven: CI run 48256926777 (unit: classifiers, focusMode parsing, ghost text;
   e2e-focus: focus -> browse popup, Tab paste with nothing typed, password
   and read-only fields skipped, ghost prefix completion, off mode silent).
 - Not proven: MSAA detection inside real Chrome/Edge/Start-menu search bars
