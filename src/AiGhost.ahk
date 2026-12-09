@@ -122,7 +122,9 @@ class AiGhost {
         try {
             status := this.whr.Status
             if status != 200 {
-                this.lastError := "http " status
+                detail := ""
+                try detail := SubStr(StrReplace(StrReplace(this.whr.ResponseText, "`n", " "), "`r", ""), 1, 180)
+                this.lastError := "http " status (detail != "" ? " - " detail : "")
                 return this.onDone.Call(this.reqId, "", ms, 0)
             }
             doc := Json.Parse(this.whr.ResponseText)

@@ -225,6 +225,13 @@ jobs:
           "BENCH cached_request_total_ms=$([int]$sw2.Elapsed.TotalMilliseconds) predicted_tps=$($r2.timings.predicted_per_second)"
           Get-Process llama-server | Select-Object Id,WorkingSet64,PeakWorkingSet64 | Format-List
           "BENCH content_sample_len=$($r2.content.Length)"
+          $bodyE = @{prompt="User text: hello there`nContinuation:"; n_predict=8; temperature=0.2; cache_prompt=$true; stream=$false; stop=@("`n")} | ConvertTo-Json
+          try {
+            $r3 = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8089/completion -ContentType 'application/json' -Body $bodyE
+            "BENCH2 engine_shape_ok tps=$($r3.timings.predicted_per_second)"
+          } catch {
+            "BENCH2 engine_shape_failed: $($_.Exception.Message) DETAIL: $($_.ErrorDetails.Message)"
+          }
 
           choco install ffmpeg -y --no-progress | Select-Object -Last 1
           $rec = Start-Process ffmpeg -ArgumentList "-nostdin","-y","-t","120","-f","gdigrab","-framerate","10","-i","desktop","-pix_fmt","yuv420p","-movflags","frag_keyframe+empty_moov","ai-ghost.mp4" -PassThru -RedirectStandardError ai-ffmpeg.log
