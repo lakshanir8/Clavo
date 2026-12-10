@@ -1,0 +1,6 @@
+[
+  {"label":"fim-code-01","prompt":"<|fim_prefix|>def total(items):\n    return <|fim_suffix|>\n\nprint(total([1, 2, 3]))<|fim_middle|>"},
+  {"label":"fim-code-02","prompt":"<|fim_prefix|>const greeting = <|fim_suffix|>;\nconsole.log(greeting);<|fim_middle|>"},
+  {"label":"fim-prose-03","prompt":"<|fim_prefix|>Hi team, just a note that <|fim_suffix|> Thanks, Ravi<|fim_middle|>"},
+  {"label":"fim-prose-04","prompt":"<|fim_prefix|>The meeting has been moved to <|fim_suffix|> so please update your calendars.<|fim_middle|>"}
+]

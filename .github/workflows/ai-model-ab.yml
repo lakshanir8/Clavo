@@ -1,0 +1,52 @@
+name: ai-model-ab
+# Measures Qwen2.5-1.5B-Instruct against Qwen2.5-1.5B-Coder-Instruct for the Clavo AI ghost:
+# same runner, CPU only, same llama.cpp build and flags, same prose prompt set, same request
+# shape as src/AiGhost.ahk. Research only: nothing here ships.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bench/**'
+      - '.github/workflows/ai-model-ab.yml'
+
+jobs:
+  ab:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch llama.cpp server (b13107, CPU x64, MIT)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download b13107 -R ggml-org/llama.cpp -p llama-b13107-bin-win-cpu-x64.zip --clobber -D llama
+          Expand-Archive -Force llama\llama-b13107-bin-win-cpu-x64.zip llama\bin
+          Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
+
+      - name: Fetch both models (Apache-2.0, Q4_K_M, 1.5B)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf -OutFile instruct.gguf
+          Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf -OutFile coder.gguf
+          Get-ChildItem *.gguf | Select-Object Name, Length | Format-Table
+
+      - name: "A/B: instruct then coder, then FIM probes on coder (one step: the runner reaps step-spawned servers)"
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
+          New-Item -ItemType Directory -Force ab | Out-Null
+          $common = @("-ServerExe", $exe, "-Threads", "4", "-ContextLen", "2048", "-MaxWords", "15", "-NPredict", "38")
+          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName instruct -ModelPath "$PWD\instruct.gguf" -PromptsPath "$PWD\bench\ab-prompts.json" -OutPath "$PWD\ab\instruct.json" @common
+          if ($LASTEXITCODE -ne 0) { Write-Host "INSTRUCT RUN FAILED"; exit 1 }
+          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName coder -ModelPath "$PWD\coder.gguf" -PromptsPath "$PWD\bench\ab-prompts.json" -OutPath "$PWD\ab\coder.json" @common
+          if ($LASTEXITCODE -ne 0) { Write-Host "CODER RUN FAILED"; exit 1 }
+          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName coder-fim -ModelPath "$PWD\coder.gguf" -PromptsPath "$PWD\bench\fim-probes.json" -OutPath "$PWD\ab\coder-fim.json" -RawPrompt -Threads 4 -ContextLen 2048 -NPredict 24
+          if ($LASTEXITCODE -ne 0) { Write-Host "FIM PROBE FAILED"; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-model-ab
+          path: ab/

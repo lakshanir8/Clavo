@@ -1,0 +1,28 @@
+[
+  {"label":"email-01","surface":"email","context":"Hi Priya, thanks for the quick turnaround on the invoice. The numbers match what we agreed on the call last week, and the studio has already booked the shoot days.","typed":"I wanted to check whether the"},
+  {"label":"email-02","surface":"email","context":"The shoot wrapped at 6 pm and the client loved the first cut. They asked for one small change in the closing shot and nothing else.","typed":"We are planning to send the"},
+  {"label":"email-03","surface":"email","context":"As discussed on the call, the revised quote covers the extra shoot day, the second camera and the assistant. Travel is billed separately at cost.","typed":"Let me know if the numbers"},
+  {"label":"email-04","surface":"email","context":"Quick update on the studio move. The lease is signed, the internet gets installed on the 18th, and the old place is cleared out.","typed":"The painters finish on Friday and we"},
+  {"label":"email-05","surface":"email","context":"Following up on my message from Monday about the retainer. I know this week has been busy with the launch, so no rush at all.","typed":"Could you confirm the start date so I can"},
+  {"label":"email-06","surface":"email","context":"The client asked for two extra revisions on the packaging design. Both are small typography changes, so it should not affect the timeline much.","typed":"I have quoted them the extra"},
+  {"label":"email-07","surface":"email","context":"We are hosting a small launch dinner for the new collection on the 14th. It will be eight people, mostly the buyers and two of the designers.","typed":"Would the 14th work for you, and do"},
+  {"label":"email-08","surface":"email","context":"Sharing the final files for the Diwali campaign. Everything is colour-graded, the sound mix is done and the captions are checked.","typed":"Everything is in the shared drive, and the"},
+
+  {"label":"browser-01","surface":"browser","context":"Review this product. Your review will appear publicly under your display name and cannot be edited after seven days.","typed":"Bought this for my studio and the build quality"},
+  {"label":"browser-02","surface":"browser","context":"Send feedback to the team. We read every message, and we usually reply within two working days.","typed":"The new layout is much easier to use but"},
+  {"label":"browser-03","surface":"browser","context":"Message the seller about this order. Include your order number if you have it, so they can find the right shipment.","typed":"Hi, the package arrived with a dented corner and"},
+  {"label":"browser-04","surface":"browser","context":"Write a description for your listing. Good descriptions mention materials, size and how the piece should be cared for.","typed":"Hand-thrown ceramic mug in a matte sand glaze,"},
+  {"label":"browser-05","surface":"browser","context":"Add a note for the courier. Notes are passed to the driver on the day of delivery and are not guaranteed.","typed":"Please leave the parcel with the guard at"},
+  {"label":"browser-06","surface":"browser","context":"Reply to the comment. Your reply will be public and the person will be notified.","typed":"Thanks for flagging this, we have fixed the"},
+  {"label":"browser-07","surface":"browser","context":"Why do you want to join this workshop? Tell us a little about your background and what you hope to get out of the three days.","typed":"I have been shooting on film for two years and want to"},
+  {"label":"browser-08","surface":"browser","context":"Describe the issue you are facing. The more detail you give, the faster support can reproduce it.","typed":"The app closes whenever I try to export a"},
+
+  {"label":"note-01","surface":"note","context":"","typed":"Meeting notes 12 Dec: reviewed the budget and"},
+  {"label":"note-02","surface":"note","context":"","typed":"Call Ravi about the lens rental tomorrow morning and"},
+  {"label":"note-03","surface":"note","context":"","typed":"Ideas for the reel: start with the wide shot, then"},
+  {"label":"note-04","surface":"note","context":"","typed":"Grocery list: coffee, milk,"},
+  {"label":"note-05","surface":"note","context":"","typed":"Reminder: send the contract to the printer before"},
+  {"label":"note-06","surface":"note","context":"","typed":"Project timeline: moodboard this week,"},
+  {"label":"note-07","surface":"note","context":"","typed":"Studio checklist: check lights, charge batteries,"},
+  {"label":"note-08","surface":"note","context":"","typed":"Follow up with the client about the"}
+]
