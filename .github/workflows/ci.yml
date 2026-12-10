@@ -79,6 +79,26 @@ jobs:
           dotnet publish shell/PromptPocket.Shell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
           Copy-Item -Recurse ui out/ui
 
+      - name: Stage PC-test package (runnable folder, nothing installs itself)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item out\Clavo.exe dist\
+          Copy-Item -Recurse out\ui dist\ui
+          Copy-Item PromptPocket.ahk dist\
+          Copy-Item -Recurse src dist\src
+          Copy-Item ahk\AutoHotkey64.exe dist\
+          Copy-Item pctest\start-clavo.cmd dist\
+          Copy-Item pctest\README-PCTEST.txt dist\
+          Get-ChildItem dist | Select-Object Name, Length | Format-Table
+          Compress-Archive -Path dist\* -DestinationPath clavo-pc-test.zip -Force
+          Get-Item clavo-pc-test.zip | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clavo-pc-test
+          path: clavo-pc-test.zip
+
       - name: "Integration - real engine + shell popup + Notepad"
         shell: pwsh
         run: |
@@ -194,10 +214,10 @@ jobs:
           Expand-Archive -Force llama\llama-b13107-bin-win-cpu-x64.zip llama\bin
           Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
 
-      - name: Fetch model Qwen2.5-0.5B-Instruct Q4_K_M (~0.4 GB, Apache-2.0)
+      - name: Fetch model Qwen2.5-1.5B-Instruct Q4_K_M (~1.1 GB, Apache-2.0) - the shipping default
         shell: pwsh
         run: |
-          Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -OutFile model.gguf
+          Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf -OutFile model.gguf
           Get-Item model.gguf | Select-Object Name,Length
 
       - name: "AI ghost: server + benchmark + e2e (one step: the runner reaps step-spawned processes)"

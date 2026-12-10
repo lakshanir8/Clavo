@@ -83,9 +83,18 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 - New setting `ghostSource`: `notes` (default, unchanged behavior) or `ai`.
   In AI mode the ghost text comes from a local model instead of the notes
   store; the notes ghost stays the fallback.
-- Stack: llama.cpp (MIT) `llama-server` sidecar + Qwen2.5-0.5B-Instruct
-  Q4_K_M (Apache-2.0, ~0.4 GB) - picked for CPU-only PCs with 8 GB RAM and
-  no GPU; the model path is a setting, so a 1.5B swap is a config change.
+- Stack: llama.cpp (MIT) `llama-server` sidecar + Qwen2.5-1.5B-Instruct
+  Q4_K_M (Apache-2.0, 1.12 GB on disk, ~1.7 GB RAM at load) - picked for
+  CPU-only PCs with 8 GB RAM and no GPU. The model is not bundled: the app
+  talks to whichever `llama-server` the user runs, so the model is a
+  download, not part of the build.
+- Model choice is measured, not assumed (runs 48543121883 and 48544838490,
+  `bench/run-ab.ps1`, 24 prose prompts per model on a CPU-only Windows
+  runner, same request shape as the client): 1.5B-Instruct vs 1.5B-Coder.
+  Speed was a tie (median 1.57-1.67 s vs 1.51-1.59 s per ghost, ~31 tok/s,
+  peak RAM 1744 vs 1759 MB). Coder lost on output: it repeated the
+  instruction line into 16 of 24 visible ghosts against 0 of 24 for
+  Instruct. Instruct is the default.
 - Context: the C# shell pushes surrounding text via UIA (bounded: 1200
   chars / 300 elements / depth 3, memory only, never logged or stored);
   Win32 fields are read by the engine directly. Password fields are never
@@ -93,13 +102,17 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 - Engine: async WinHTTP client (60 ms polling; COM events are unsupported
   on some machines), debounce + stale-request guards, request body built
   with literal JSON booleans (AHK has no boolean type).
-- Proven in CI on a GitHub Windows runner (CPU only): keystroke-to-ghost
-  1312 ms end to end in Notepad, request-to-ghost 750 ms at 38.7 tok/s,
-  llama-server peak working set ~516 MB; Tab accepts the ghost; password
+- Proven in CI on a GitHub Windows runner (CPU only) with the 0.5B model:
+  keystroke-to-ghost 1312 ms end to end in Notepad, request-to-ghost 750 ms
+  at 38.7 tok/s, server peak 516 MB; Tab accepts the ghost; a password
   field produces no request and no ghost. Unit 93/0, 10k-notes speed,
-  focus-detect, integration, tray and manager selftests all green.
-- Not tested: Lakshan's own PC, UIA context end to end with a real
-  browser, completion quality bar.
+  focus-detect, integration, tray and manager selftests all green. The
+  `ai-ghost` CI job now proves the 1.5B default.
+- PC-test package: the `windows` job uploads `clavo-pc-test.zip` (Clavo.exe,
+  ui/, PromptPocket.ahk, src/, AutoHotkey64.exe, start-clavo.cmd,
+  README-PCTEST.txt) so the app runs from a folder without installing.
+- Not tested: Lakshan's own PC, UIA context end to end with a real browser,
+  completion quality bar.
 - No release, no merge to main; branch `ai-ghost`, PR to `plan-ab` only.
 
 ### M14 - Typing-bar detection: popup or inline ghost on field focus (Dec 9, 2026) - pushed
