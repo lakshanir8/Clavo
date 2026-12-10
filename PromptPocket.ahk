@@ -12,6 +12,7 @@
 #Include src\Focus.ahk
 #Include src\Presenter.ahk
 #Include src\Engine.ahk
+#Include src\AiGhost.ahk
 ; Clavo engine. Options:
 ;   --data <dir>    data folder (default %APPDATA%\PromptPocket)
 ;   --headless      no native popup; emit JSON events on stdout, accept commands via WM_COPYDATA

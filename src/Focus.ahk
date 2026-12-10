@@ -80,6 +80,18 @@ class Focus {
         return Map("role", role, "state", state)
     }
 
+    ; Current text of a focused field, capped to the LAST maxChars characters.
+    ; Win32 control text only: the MSAA/oleacc accFocus+accValue path hard-crashes
+    ; on some controls (Notepad's RichEditD2DPT: "Invalid memory read/write"), and
+    ; browser fields are covered by the shell's UIA context push instead.
+    ; Used as AI-ghost context; memory only. Never call this on a password/read-only
+    ; field - Detect() classifies first.
+    static FieldText(hwnd, maxChars := 1200) {
+        s := ""
+        try s := ControlGetText(hwnd)          ; control params take a raw HWND
+        return maxChars > 0 && StrLen(s) > maxChars ? SubStr(s, -maxChars) : s
+    }
+
     ; Live check: Map("kind","edit|password|readonly","hwnd",h,"src","win32|msaa") or "".
     static Detect() {
         h := Focus.FocusHwnd()

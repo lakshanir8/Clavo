@@ -83,6 +83,14 @@ try{
             <option value="ghost">Show an inline ghost suggestion</option>
           </select>
         </label>
+        <label>Ghost suggestions come from
+          <select id="s-ghostsource">
+            <option value="notes">My notes (top match)</option>
+            <option value="ai">Local AI model (llama.cpp server)</option>
+          </select>
+        </label>
+        <label>AI server address <input id="s-aiendpoint" type="text" placeholder="http://127.0.0.1:8089"></label>
+        <label>AI ghost max words <input id="s-aimaxwords" type="number" min="3" max="40"></label>
         <label>Pause/resume hotkey (AHK syntax, e.g. ^!p) <input id="s-pausehotkey" type="text"></label>
         <label>Clipboard restore delay (ms) <input id="s-clipboard" type="number" min="0" step="50"></label>
         <label class="mg-check"><input id="s-skippw" type="checkbox"> Skip password fields</label>

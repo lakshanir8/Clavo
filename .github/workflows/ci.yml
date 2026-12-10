@@ -172,3 +172,89 @@ jobs:
             mgr-events.log
             mgr-shell-events.ndjson
             out/Clavo.exe
+
+  ai-ghost:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AutoHotkey v2.0.19 (pinned)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.19/AutoHotkey_2.0.19.zip -OutFile ahk.zip
+          Expand-Archive -Force ahk.zip -DestinationPath ahk
+
+      - name: Fetch llama.cpp server (b13107, CPU x64, MIT)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download b13107 -R ggml-org/llama.cpp -p llama-b13107-bin-win-cpu-x64.zip --clobber -D llama
+          Expand-Archive -Force llama\llama-b13107-bin-win-cpu-x64.zip llama\bin
+          Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
+
+      - name: Fetch model Qwen2.5-0.5B-Instruct Q4_K_M (~0.4 GB, Apache-2.0)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -OutFile model.gguf
+          Get-Item model.gguf | Select-Object Name,Length
+
+      - name: "AI ghost: server + benchmark + e2e (one step: the runner reaps step-spawned processes)"
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
+          $srv = Start-Process $exe -ArgumentList "-m","$PWD\model.gguf","--host","127.0.0.1","--port","8089","-c","2048","-t","4" -PassThru -RedirectStandardOutput server.out.txt -RedirectStandardError server.err.txt
+          $ok = $false
+          for ($i = 0; $i -lt 120; $i++) {
+            try { $r = Invoke-RestMethod http://127.0.0.1:8089/health -TimeoutSec 2; if ($r.status -eq "ok") { $ok = $true; break } } catch {}
+            Start-Sleep 2
+          }
+          if (-not $ok) { Write-Host "SERVER NOT READY"; Get-Content server.err.txt -Tail 40 -ErrorAction SilentlyContinue; exit 1 }
+          "server pid $($srv.Id) ready after $($i*2)s"
+
+          $prompt = "Continue the user's text with at most 10 words. Reply with only the continuation: no quotes, no explanation, no repetition of the user's text.`nUser text: The meeting has been moved to`nContinuation:"
+          $body = @{prompt=$prompt; n_predict=28; temperature=0.2; cache_prompt=$true} | ConvertTo-Json
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8089/completion -ContentType 'application/json' -Body $body
+          $sw.Stop()
+          "BENCH first_request_total_ms=$([int]$sw.Elapsed.TotalMilliseconds) predicted_tps=$($r.timings.predicted_per_second) predicted_ms=$($r.timings.predicted_ms)"
+          $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+          $r2 = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8089/completion -ContentType 'application/json' -Body $body
+          $sw2.Stop()
+          "BENCH cached_request_total_ms=$([int]$sw2.Elapsed.TotalMilliseconds) predicted_tps=$($r2.timings.predicted_per_second)"
+          Get-Process llama-server | Select-Object Id,WorkingSet64,PeakWorkingSet64 | Format-List
+          "BENCH content_sample_len=$($r2.content.Length)"
+          $bodyE = @{prompt="User text: hello there`nContinuation:"; n_predict=8; temperature=0.2; cache_prompt=$true; stream=$false; stop=@("`n")} | ConvertTo-Json
+          try {
+            $r3 = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8089/completion -ContentType 'application/json' -Body $bodyE
+            "BENCH2 engine_shape_ok tps=$($r3.timings.predicted_per_second)"
+          } catch {
+            "BENCH2 engine_shape_failed: $($_.Exception.Message) DETAIL: $($_.ErrorDetails.Message)"
+          }
+
+          choco install ffmpeg -y --no-progress | Select-Object -Last 1
+          $rec = Start-Process ffmpeg -ArgumentList "-nostdin","-y","-t","120","-f","gdigrab","-framerate","10","-i","desktop","-pix_fmt","yuv420p","-movflags","frag_keyframe+empty_moov","ai-ghost.mp4" -PassThru -RedirectStandardError ai-ffmpeg.log
+          Start-Sleep 2
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "tests\e2e-ai-ghost.ahk","$PWD\ahk\AutoHotkey64.exe" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "AI E2E TIMEOUT" }
+          if (-not $rec.WaitForExit(130000)) { Stop-Process -Id $rec.Id -ErrorAction SilentlyContinue; $rec.WaitForExit(15000) }
+          New-Item -ItemType Directory -Force ai-e2e-data | Out-Null
+          Copy-Item "$env:TEMP\pp-ai-a\events.log" ai-e2e-data\events-a.log -ErrorAction SilentlyContinue
+          Copy-Item "$env:TEMP\pp-ai-b\events.log" ai-e2e-data\events-b.log -ErrorAction SilentlyContinue
+          Get-Process llama-server -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64 | Format-List
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          if (Test-Path tests\e2e-ai-ghost-results.txt) { Get-Content tests\e2e-ai-ghost-results.txt }
+          exit $p.ExitCode
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-ghost
+          path: |
+            tests/e2e-ai-ghost-results.txt
+            ai-e2e-data/
+            ai-ghost.mp4
+            ai-ffmpeg.log
+            server.out.txt
+            server.err.txt

@@ -22,7 +22,15 @@ class Engine {
         this.focusHwnd := 0            ; focused control the popup was last loaded for
         this.focusTimerOn := false
         this.focusPoll := ObjBindMethod(this, "PollFocus")
+        this.ai := ""                  ; AiGhost client, created lazily (ghostSource "ai")
+        this.aiGhostText := ""         ; current AI ghost ("" = none)
+        this.aiCtx := ""               ; field/page context for the model (memory only, never logged)
+        this.aiReqQ := ""              ; typed buffer the in-flight request was made for
+        this.aiDebounce := ObjBindMethod(this, "AiFire")
     }
+
+    ; AI ghost mode: ghost focus mode fed by a local model instead of notes.
+    AiMode() => this.cfg["focusMode"] = "ghost" && this.cfg["ghostSource"] = "ai"
 
     Query => this.Join(this.chars)
 
@@ -79,6 +87,8 @@ class Engine {
     Reset() {
         this.chars := []
         this.dismissed := false
+        if this.ai
+            this.ai.Cancel()
         this.Hide()
     }
 
@@ -124,7 +134,18 @@ class Engine {
         if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
             return this.Log(Map("event", "focus-skip", "reason", "password", "exe", ctx["exe"]))
         this.Log(Map("event", "focus", "exe", ctx["exe"], "src", det["src"], "mode", this.cfg["focusMode"]))
-        this.Browse(ctx)
+        if this.AiMode() {
+            ; context for the model = current field text; password/readonly/excluded already refused above
+            try {
+                this.aiCtx := Focus.FieldText(det["hwnd"], this.cfg["aiContextChars"])
+                this.aiGhostText := ""
+                this.Log(Map("event", "ai-context", "chars", StrLen(this.aiCtx)))   ; length only, never the text
+            } catch as e {
+                this.Log(Map("event", "ai-error", "message", "context: " e.Message))
+            }
+        } else {
+            this.Browse(ctx)
+        }
     }
 
     ; Empty-query load on field focus: top notes by usage (Ranker treats "" as browse).
@@ -154,8 +175,63 @@ class Engine {
     }
 
     SyncGhost() {
+        if this.AiMode()
+            return                          ; the AI ghost is owned by AiDone/ShowAiGhost
         if this.ui.HasOwnProp("ghost")
             this.ui.ghost := this.cfg["focusMode"] = "ghost" ? this.GhostText(this.TriggerQuery()) : ""
+    }
+
+    ; ---- AI ghost -----------------------------------------------------
+    ; Debounce elapsed: ask the local model for a continuation. Logs lengths only.
+    AiFire() {
+        if !this.AiMode() || this.paused || this.dismissed
+            return
+        q := this.Query
+        if StrLen(q) < this.cfg["minChars"]
+            return
+        if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
+            return
+        ctx := Win.ActiveCtx()
+        if Win.IsExcluded(ctx, this.cfg["excludeApps"])
+            return
+        try {
+            if !this.ai
+                this.ai := AiGhost(this.cfg, ObjBindMethod(this, "AiDone"))
+            this.aiReqQ := q
+            this.ai.Request(AiGhost.BuildPrompt(this.aiCtx, q, this.cfg["aiMaxWords"]))
+            this.Log(Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx)))
+        } catch as e {
+            this.Log(Map("event", "ai-error", "message", "fire: " e.Message))
+        }
+    }
+
+    ; Completion arrived (text "" = failed/slow: stay silent, notes ghost is unaffected).
+    AiDone(id, text, ms, tps) {
+        if !this.ai || id != this.ai.reqId || this.paused || this.dismissed
+            return
+        if this.Query != this.aiReqQ            ; typed on while the model worked; the newer request owns the ghost
+            return
+        try {
+            g := AiGhost.CleanCompletion(text, this.cfg["aiMaxWords"])
+            if g = "" {
+                why := this.ai.lastError != "" ? this.ai.lastError : "no completion"
+                return this.Log(Map("event", "ai-error", "message", why, "ms", ms))
+            }
+            this.aiGhostText := AiGhost.JoinTyped(this.Query, g)
+            this.ShowAiGhost(ms, tps)
+        } catch as e {
+            this.Log(Map("event", "ai-error", "message", "done: " e.Message))
+        }
+    }
+
+    ShowAiGhost(ms := 0, tps := 0) {
+        pos := Win.CaretPos()
+        this.visible := true
+        if this.ui.HasOwnProp("ghost")
+            this.ui.ghost := this.aiGhostText
+        this.ui.Render([], 1, pos["x"], pos["y"])
+        this.Log(Map("event", "ai-ghost", "ms", ms, "tps", Round(tps, 1), "len", StrLen(this.aiGhostText),
+            "caretX", pos["x"], "caretY", pos["y"]))
     }
 
     ; ---- core ---------------------------------------------------------
@@ -183,6 +259,17 @@ class Engine {
             return this.Hide()
         if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
             return this.Hide()
+        if this.AiMode() {
+            if this.aiGhostText != "" {            ; typed past the old ghost: clear it while the next request runs
+                this.aiGhostText := ""
+                if this.ui.HasOwnProp("ghost")
+                    this.ui.ghost := ""
+                this.ui.Hide()
+                this.visible := false
+            }
+            SetTimer(this.aiDebounce, -this.cfg["aiDebounceMs"])   ; ask the model after the typing pause
+            return
+        }
         try {
             this.items := Ranker.Rank(this.store, q, ctx, this.cfg["maxResults"])
         } catch as e {
@@ -242,6 +329,9 @@ class Engine {
     }
 
     Hide() {
+        this.aiGhostText := ""
+        if this.ui.HasOwnProp("ghost")
+            this.ui.ghost := ""
         if !this.visible
             return
         this.visible := false
@@ -252,7 +342,7 @@ class Engine {
     }
 
     Move(d) {
-        if !this.visible
+        if !this.visible || this.items.Length = 0
             return
         n := this.items.Length
         this.sel := Mod(this.sel - 1 + d + n, n) + 1
@@ -280,6 +370,23 @@ class Engine {
     Accept(id := "") {
         if !this.visible
             return false
+        if this.AiMode() {
+            if this.aiGhostText = ""
+                return false
+            txt := this.Query this.aiGhostText
+            erase := this.chars.Length
+            this.busy := true
+            this.Hide()
+            ok := Win.PasteText(txt, erase, this.cfg["clipboardRestoreMs"])
+            this.chars := []
+            this.dismissed := false
+            SetTimer(() => (this.busy := false), -120)
+            if ok
+                this.Log(Map("event", "paste", "id", "ai", "erased", erase))
+            else
+                this.Log(Map("event", "error", "message", "clipboard unavailable"))
+            return ok
+        }
         it := id = "" ? this.items[this.sel] : ""
         if id != ""
             for x in this.items
@@ -320,8 +427,10 @@ class Engine {
             this.Log(Map("event", "error", "message", "settings.json ignored, kept current settings: " Settings.loadError))
             return
         }
-        for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs", "focusMode"]
+        for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs", "focusMode",
+            "ghostSource", "aiEndpoint", "aiMaxWords", "aiDebounceMs", "aiTimeoutMs", "aiContextChars"]
             this.cfg[k] := new[k]
+        this.ai := ""                      ; rebuilt lazily with the new endpoint/limits
         if new["pauseHotkey"] != this.cfg["pauseHotkey"] {
             old := this.cfg["pauseHotkey"]
             try Hotkey(new["pauseHotkey"], (*) => this.SetPaused(!this.paused), "On")
@@ -415,6 +524,13 @@ class Engine {
             case "delete-note": this.NoteOp("delete", c)
             case "ready":
                 this.Log(Map("event", "theme", "mode", this.cfg["theme"] = "auto" ? "system" : this.cfg["theme"]))
+            case "ai-context":
+                if c.Has("text") {
+                    t := String(c["text"])
+                    n := this.cfg["aiContextChars"]
+                    this.aiCtx := n > 0 && StrLen(t) > n ? SubStr(t, -n) : t
+                    this.Log(Map("event", "ai-context", "chars", StrLen(this.aiCtx)))   ; length only, never the text
+                }
             case "quit": ExitApp()
         }
     }

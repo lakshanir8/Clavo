@@ -143,6 +143,9 @@
     document.getElementById('s-maxresults').value = v.maxResults != null ? v.maxResults : 5;
     document.getElementById('s-triggermode').value = v.triggerMode || 'always';
     document.getElementById('s-focusmode').value = v.focusMode || 'popup';
+    document.getElementById('s-ghostsource').value = v.ghostSource || 'notes';
+    document.getElementById('s-aiendpoint').value = v.aiEndpoint || 'http://127.0.0.1:8089';
+    document.getElementById('s-aimaxwords').value = v.aiMaxWords != null ? v.aiMaxWords : 15;
     document.getElementById('s-triggerprefix').value = v.triggerPrefix != null ? v.triggerPrefix : ';';
     document.getElementById('s-pausehotkey').value = v.pauseHotkey || '';
     document.getElementById('s-clipboard').value = v.clipboardRestoreMs != null ? v.clipboardRestoreMs : 450;
@@ -159,6 +162,9 @@
       maxResults: Number(document.getElementById('s-maxresults').value),
       triggerMode: document.getElementById('s-triggermode').value,
       focusMode: document.getElementById('s-focusmode').value,
+      ghostSource: document.getElementById('s-ghostsource').value,
+      aiEndpoint: document.getElementById('s-aiendpoint').value.trim() || 'http://127.0.0.1:8089',
+      aiMaxWords: Number(document.getElementById('s-aimaxwords').value) || 15,
       triggerPrefix: document.getElementById('s-triggerprefix').value,
       pauseHotkey: document.getElementById('s-pausehotkey').value.trim(),
       clipboardRestoreMs: Number(document.getElementById('s-clipboard').value),
