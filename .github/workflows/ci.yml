@@ -94,6 +94,22 @@ jobs:
           Compress-Archive -Path dist\* -DestinationPath clavo-pc-test.zip -Force
           Get-Item clavo-pc-test.zip | Select-Object Name, Length
 
+      - name: "PC-test package smoke: the launcher starts the app and the engine"
+        shell: pwsh
+        run: |
+          Push-Location dist
+          Start-Process cmd -ArgumentList "/c","start-clavo.cmd"
+          Start-Sleep 12
+          $app = Get-Process Clavo -ErrorAction SilentlyContinue
+          $eng = Get-Process AutoHotkey64 -ErrorAction SilentlyContinue
+          "Clavo running: $([bool]$app) ; engine running: $([bool]$eng)"
+          $ok = ($null -ne $app) -and ($null -ne $eng)
+          if ($app) { $app | Stop-Process -Force -ErrorAction SilentlyContinue }
+          if ($eng) { $eng | Stop-Process -Force -ErrorAction SilentlyContinue }
+          Pop-Location
+          if (-not $ok) { Write-Host "PC-TEST LAUNCHER FAILED"; exit 1 }
+          Write-Host "pc-test launcher ok"
+
       - uses: actions/upload-artifact@v4
         with:
           name: clavo-pc-test
