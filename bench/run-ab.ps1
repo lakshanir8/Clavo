@@ -12,6 +12,7 @@ param(
     [int]$Threads = 4,
     [int]$ContextLen = 2048,
     [int]$NPredict = 38,
+    [string]$FimProbesPath = "",
     [switch]$RawPrompt
 )
 
@@ -90,6 +91,18 @@ try {
         Write-Host ("{0,-12} {1,-8} {2,5} ms  {3,6:N1} tok/s  n={4,3}  {5}" -f $it.label, $results[-1].surface, $o.ms, $o.tps, $o.predicted_n, ($o.content -replace "`n", " "))
     }
 
+    # Fill-in-the-middle probes against the SAME live server (no second model load).
+    $fim = @()
+    if ($FimProbesPath -ne "") {
+        Write-Host "== FIM probes: $FimProbesPath =="
+        $fimItems = Get-Content $FimProbesPath -Raw | ConvertFrom-Json
+        foreach ($fp in $fimItems) {
+            $o = & $runOne ([string]$fp.prompt)
+            $fim += [pscustomobject]@{ label = [string]$fp.label; prompt = [string]$fp.prompt; content = $o.content; ms = $o.ms; tps = $o.tps; predicted_n = $o.predicted_n; error = $o.error }
+            Write-Host ("{0,-14} {1,5} ms  {2,6:N1} tok/s  {3}" -f $fp.label, $o.ms, $o.tps, ($o.content -replace "`n", " "))
+        }
+    }
+
     $proc = Get-Process -Id $srv.Id
     $ramPeak = $proc.PeakWorkingSet64
     Write-Host ("RAM peak: {0:N0} MB" -f ($ramPeak / 1MB))
@@ -108,6 +121,7 @@ try {
         warmupMs     = $warm.ms
         warmupTps    = $warm.tps
         samples      = $results
+        fimSamples   = $fim
     } | ConvertTo-Json -Depth 6 | Out-File $OutPath -Encoding utf8
     Write-Host "wrote $OutPath"
 }

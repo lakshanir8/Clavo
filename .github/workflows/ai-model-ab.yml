@@ -32,7 +32,7 @@ jobs:
           Invoke-WebRequest https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf -OutFile coder.gguf
           Get-ChildItem *.gguf | Select-Object Name, Length | Format-Table
 
-      - name: "A/B: instruct then coder, then FIM probes on coder (one step: the runner reaps step-spawned servers)"
+      - name: "A/B: instruct then coder + FIM probes (one step: the runner reaps step-spawned servers)"
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Recurse llama\bin -Filter llama-server.exe | Select-Object -First 1 -ExpandProperty FullName
@@ -40,10 +40,8 @@ jobs:
           $common = @("-ServerExe", $exe, "-Threads", "4", "-ContextLen", "2048", "-MaxWords", "15", "-NPredict", "38")
           & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName instruct -ModelPath "$PWD\instruct.gguf" -PromptsPath "$PWD\bench\ab-prompts.json" -OutPath "$PWD\ab\instruct.json" @common
           if ($LASTEXITCODE -ne 0) { Write-Host "INSTRUCT RUN FAILED"; exit 1 }
-          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName coder -ModelPath "$PWD\coder.gguf" -PromptsPath "$PWD\bench\ab-prompts.json" -OutPath "$PWD\ab\coder.json" @common
+          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName coder -ModelPath "$PWD\coder.gguf" -PromptsPath "$PWD\bench\ab-prompts.json" -OutPath "$PWD\ab\coder.json" -FimProbesPath "$PWD\bench\fim-probes.json" -Port 8090 @common
           if ($LASTEXITCODE -ne 0) { Write-Host "CODER RUN FAILED"; exit 1 }
-          & pwsh -NoProfile -File bench\run-ab.ps1 -ModelName coder-fim -ModelPath "$PWD\coder.gguf" -PromptsPath "$PWD\bench\fim-probes.json" -OutPath "$PWD\ab\coder-fim.json" -RawPrompt -Threads 4 -ContextLen 2048 -NPredict 24
-          if ($LASTEXITCODE -ne 0) { Write-Host "FIM PROBE FAILED"; exit 1 }
 
       - uses: actions/upload-artifact@v4
         if: always()
