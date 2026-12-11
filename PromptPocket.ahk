@@ -66,6 +66,10 @@ try {
     nstore.Load()
     Trace("store ok")
 } catch as e {
+    if (headless || nogui) {                 ; never block a headless/automated start on a dialog
+        ReportFatal("Clavo could not start: " e.Message)
+        ExitApp(2)
+    }
     MsgBox("Clavo could not start:`n" e.Message, "Clavo", 0x10)
     ExitApp(2)
 }
