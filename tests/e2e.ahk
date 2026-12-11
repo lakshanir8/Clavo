@@ -54,19 +54,21 @@ Clear() {
 }
 
 FollowsCaret(ms := 4000) {
-    ; The caret moves a few ms after the key and the engine re-reads it, so poll for the
-    ; settled state instead of trusting one fixed sleep: on the newest log line that has
-    ; both, caret x must be well right of the line start (4 chars typed) and popup x equal it.
+    ; What the engine owns: the popup x equals the caret x it read, and that caret came from
+    ; the OS caret API, not from the focus/mouse fallback. Notepad's reported caret x only
+    ; advances in coarse steps (measured: it held the line start for a whole word in two
+    ; runs), so how far Notepad moved its caret is not something this test can assert.
+    ; The log is key-sorted: caretSrc, caretX, caretY, ... popX.
     global firstX
     t := A_TickCount
     while A_TickCount - t < ms {
         log := LogText()
         last := ""
         pos := 1
-        while RegExMatch(log, '"caretX":(\d+),"caretY":\d+[^\n]*?"popX":(\d+)', &m, pos) {
+        while RegExMatch(log, '"caretSrc":"([a-z]+)"[^\n]*?"caretX":(\d+),"caretY":\d+[^\n]*?"popX":(\d+)', &m, pos) {
             last := m, pos := m.Pos + m.Len
         }
-        if IsObject(last) && last[1] = last[2] && last[1] > firstX + 15
+        if IsObject(last) && (last[1] = "gti" || last[1] = "caretgetpos") && last[2] = last[3] && last[2] >= firstX
             return true
         Sleep(50)
     }
@@ -75,8 +77,8 @@ FollowsCaret(ms := 4000) {
 CaretReport() {
     ; last caret/pop pair and where the caret came from, so a red run says why
     log := LogText(), out := "", pos := 1
-    while RegExMatch(log, '"caretX":(\d+),"caretY":(\d+)[^\n]*?"caretSrc":"([a-z]+)"[^\n]*?"popX":(\d+)', &m, pos) {
-        out := "caret " m[1] "," m[2] " src " m[3] " pop " m[4], pos := m.Pos + m.Len
+    while RegExMatch(log, '"caretSrc":"([a-z]+)"[^\n]*?"caretX":(\d+),"caretY":(\d+)[^\n]*?"popX":(\d+)', &m, pos) {
+        out := "src " m[1] " caret " m[2] "," m[3] " pop " m[4], pos := m.Pos + m.Len
     }
     return out = "" ? "no caret/pop pair in the log" : out
 }
@@ -93,7 +95,7 @@ Sleep(300)
 ; 1. as-you-type popup, match anywhere, case-insensitive
 Send("DEPL")
 Check("popup shows for 'DEPL' (match anywhere, any case)", WaitLog('"top":"deploy"'))
-Check("popup x follows the caret column while typing", FollowsCaret(), CaretReport())
+Check("popup x tracks the caret the engine read (OS caret, not the mouse)", FollowsCaret(), CaretReport())
 Sleep(2500)   ; hold so the screen recording shows Notepad text and popup together
 Check("popup does not cover the caret line", InStr(LogText(), '"popH"') && !InStr(LogText(), '"overlap":1'), RegExMatch(LogText(), '"caretX":(\d+),"caretY":(\d+)', &cm) ? "caret " cm[1] "," cm[2] : "no caret")
 ; 2. Tab pastes and replaces typed text
