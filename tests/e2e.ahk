@@ -53,21 +53,32 @@ Clear() {
     Sleep(200)
 }
 
-FollowsCaret() {
-    ; after 'DEPL' settles, the last logged caret x must be well right of the line start (typed 4 chars) and popup x must equal it
-    Sleep(300)
-    log := LogText()
-    last := ""
-    pos := 1
-    while RegExMatch(log, '"caretX":(\d+),"caretY":\d+[^\n]*?"popX":(\d+)', &m, pos) {
-        last := m, pos := m.Pos + m.Len
-    }
+FollowsCaret(ms := 4000) {
+    ; The caret moves a few ms after the key and the engine re-reads it, so poll for the
+    ; settled state instead of trusting one fixed sleep: on the newest log line that has
+    ; both, caret x must be well right of the line start (4 chars typed) and popup x equal it.
     global firstX
-    return IsObject(last) && last[1] = last[2] && last[1] > firstX + 15
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        log := LogText()
+        last := ""
+        pos := 1
+        while RegExMatch(log, '"caretX":(\d+),"caretY":\d+[^\n]*?"popX":(\d+)', &m, pos) {
+            last := m, pos := m.Pos + m.Len
+        }
+        if IsObject(last) && last[1] = last[2] && last[1] > firstX + 15
+            return true
+        Sleep(50)
+    }
+    return false
 }
 CaretReport() {
-    log := LogText()
-    return RegExMatch(log, '.*"caretX":(\d+)[^\n]*"query":"DEPL"', &m) ? "x at DEPL " m[1] : "?"
+    ; last caret/pop pair and where the caret came from, so a red run says why
+    log := LogText(), out := "", pos := 1
+    while RegExMatch(log, '"caretX":(\d+),"caretY":(\d+)[^\n]*?"caretSrc":"([a-z]+)"[^\n]*?"popX":(\d+)', &m, pos) {
+        out := "caret " m[1] "," m[2] " src " m[3] " pop " m[4], pos := m.Pos + m.Len
+    }
+    return out = "" ? "no caret/pop pair in the log" : out
 }
 firstX := 64
 Run(Format('"{1}" "{2}\PromptPocket.ahk" --data "{3}" --nogui', ahk, root, data), , , &enginePid)

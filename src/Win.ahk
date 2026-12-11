@@ -2,7 +2,8 @@
 ; Windows helpers: caret position, active app, password-field detection, clipboard-safe paste.
 
 class Win {
-    ; Returns Map("x","y") in screen pixels: bottom-left of the caret, else A_CaretX/Y, else mouse.
+    ; Returns Map("x","y","src") in screen pixels: bottom-left of the caret, else the focused
+    ; control origin. src says which: "gti", "caretgetpos", "focus" or "none".
     static CaretPos() {
         P := A_PtrSize
         cb := 24 + 6 * P
@@ -23,9 +24,18 @@ class Win {
         CoordMode("Caret", "Screen")
         if CaretGetPos(&cx, &cy)
             return Map("x", cx, "y", cy + 18, "src", "caretgetpos")
-        CoordMode("Mouse", "Screen")
-        MouseGetPos(&mx, &my)
-        return Map("x", mx, "y", my, "src", "mouse")
+        ; Last resort: the focused control's top-left. The mouse pointer was the old
+        ; fallback and it is a plausible-looking wrong answer: when the caret cannot be
+        ; read for a moment, the popup jumped to wherever the pointer happened to be.
+        if DllCall("GetGUIThreadInfo", "UInt", 0, "Ptr", info) {
+            hwndFocus := NumGet(info, 8 + P, "Ptr")
+            if hwndFocus {
+                pt := Buffer(8, 0)
+                if DllCall("ClientToScreen", "Ptr", hwndFocus, "Ptr", pt)
+                    return Map("x", NumGet(pt, 0, "Int"), "y", NumGet(pt, 4, "Int") + 18, "src", "focus")
+            }
+        }
+        return Map("x", 0, "y", 0, "src", "none")
     }
 
     static ActiveCtx() {
