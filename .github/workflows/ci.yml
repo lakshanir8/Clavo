@@ -87,6 +87,7 @@ jobs:
           Copy-Item -Recurse out\ui dist\ui
           Copy-Item PromptPocket.ahk dist\
           Copy-Item -Recurse src dist\src
+          Copy-Item -Recurse lib dist\lib
           Copy-Item ahk\AutoHotkey64.exe dist\
           Copy-Item pctest\start-clavo.cmd dist\
           Copy-Item pctest\README-PCTEST.txt dist\
@@ -94,21 +95,32 @@ jobs:
           Compress-Archive -Path dist\* -DestinationPath clavo-pc-test.zip -Force
           Get-Item clavo-pc-test.zip | Select-Object Name, Length
 
-      - name: "PC-test package smoke: the launcher starts the app and the engine"
+      - name: "PC-test package smoke: launcher starts the app and the engine, and the notes store opens"
         shell: pwsh
         run: |
+          # The store is the real proof: the engine needs lib\sqlite3.dll beside
+          # PromptPocket.ahk, and a blocked error MsgBox keeps the process alive,
+          # so "process exists" alone would pass on a broken package.
+          Remove-Item -Recurse -Force "$env:APPDATA\PromptPocket" -ErrorAction SilentlyContinue
           Push-Location dist
           Start-Process cmd -ArgumentList "/c","start-clavo.cmd"
-          Start-Sleep 12
+          $db = "$env:APPDATA\PromptPocket\notes.db"
+          $err = "$env:APPDATA\PromptPocket\engine-error.log"
+          $storeOk = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep 1
+            if (Test-Path $err) { break }
+            if (Test-Path $db) { $storeOk = $true; break }
+          }
           $app = Get-Process Clavo -ErrorAction SilentlyContinue
           $eng = Get-Process AutoHotkey64 -ErrorAction SilentlyContinue
-          "Clavo running: $([bool]$app) ; engine running: $([bool]$eng)"
-          $ok = ($null -ne $app) -and ($null -ne $eng)
+          "Clavo running: $([bool]$app) ; engine running: $([bool]$eng) ; store opened: $storeOk"
+          if (Test-Path $err) { "engine-error.log:"; Get-Content $err }
           if ($app) { $app | Stop-Process -Force -ErrorAction SilentlyContinue }
           if ($eng) { $eng | Stop-Process -Force -ErrorAction SilentlyContinue }
           Pop-Location
-          if (-not $ok) { Write-Host "PC-TEST LAUNCHER FAILED"; exit 1 }
-          Write-Host "pc-test launcher ok"
+          if (-not $storeOk) { Write-Host "PC-TEST LAUNCHER FAILED: the notes store did not open"; exit 1 }
+          Write-Host "pc-test launcher ok: notes store opened"
 
       - uses: actions/upload-artifact@v4
         with:

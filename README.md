@@ -109,8 +109,11 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   focus-detect, integration, tray and manager selftests all green. The
   `ai-ghost` CI job now proves the 1.5B default.
 - PC-test package: the `windows` job uploads `clavo-pc-test.zip` (Clavo.exe,
-  ui/, PromptPocket.ahk, src/, AutoHotkey64.exe, start-clavo.cmd,
-  README-PCTEST.txt) so the app runs from a folder without installing.
+  ui/, PromptPocket.ahk, src/, lib/sqlite3.dll, AutoHotkey64.exe,
+  start-clavo.cmd, README-PCTEST.txt) so the app runs from a folder without
+  installing. The smoke test runs the launcher on a clean data folder and
+  requires `notes.db` to appear, so a package missing `lib/sqlite3.dll`
+  fails CI instead of hanging behind an error dialog.
 - Not tested: Lakshan's own PC, UIA context end to end with a real browser,
   completion quality bar.
 - No release, no merge to main; branch `ai-ghost`, PR to `plan-ab` only.

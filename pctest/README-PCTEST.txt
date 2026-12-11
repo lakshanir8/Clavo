@@ -10,6 +10,7 @@ WHAT IS IN HERE
   ui\                  the app's pages (must stay next to Clavo.exe)
   PromptPocket.ahk     the engine script
   src\                 engine modules (must stay next to PromptPocket.ahk)
+  lib\sqlite3.dll      the notes database engine (must stay next to PromptPocket.ahk)
   AutoHotkey64.exe     the engine runner (AutoHotkey v2.0.19)
   start-clavo.cmd      double-click this to run Clavo
   README-PCTEST.txt    this file
