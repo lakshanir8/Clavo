@@ -259,10 +259,10 @@ Check("ai prompt carries context", InStr(p, "Context: post about pricing"))
 Check("ai prompt caps words", InStr(p, "At most 15 words"))
 Check("ai prompt is ChatML", SubStr(p, 1, 18) = "<|im_start|>system")
 Check("ai prompt ends in the assistant turn", SubStr(p, -22) = "<|im_start|>assistant`n")
-; The worked examples carry a "Context:" line of their own, so count them: one example
-; plus the live turn when there is context, one on its own when there is not.
-Check("ai prompt without context: only the worked example has context", (StrLen(q) - StrLen(StrReplace(q, "Context: "))) / 9 = 1)
-Check("ai prompt with context: the worked example plus the live one", (StrLen(p) - StrLen(StrReplace(p, "Context: "))) / 9 = 2)
+; The worked examples carry a "Context:" line of their own and the system line mentions the
+; word, so assert the live turn directly instead of counting occurrences.
+Check("ai prompt without context: no live context line", !InStr(q, "Context: hi there"))
+Check("ai prompt ends with the live turn", InStr(q, "Text so far: hi there<|im_end|>`n<|im_start|>assistant`n"))
 
 Check("ai clean strips quotes", AiGhost.CleanCompletion("'quoted text'", 15) = "quoted text" || AiGhost.CleanCompletion('"quoted text"', 15) = "quoted text")
 Check("ai clean flattens newline", AiGhost.CleanCompletion("line one`nline two", 15) = "line one line two")
