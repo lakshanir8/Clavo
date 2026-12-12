@@ -253,10 +253,16 @@ FileDelete(dir "\settings.json")
 Check("ghostSource default notes", Settings.Load(dir "\settings.json")["ghostSource"] = "notes")
 
 p := AiGhost.BuildPrompt("post about pricing", "The meeting has been moved to", 15)
-Check("ai prompt carries typed text", InStr(p, "User text: The meeting has been moved to"))
+q := AiGhost.BuildPrompt("", "hi there", 15)
+Check("ai prompt carries typed text", InStr(p, "Text so far: The meeting has been moved to"))
 Check("ai prompt carries context", InStr(p, "Context: post about pricing"))
-Check("ai prompt caps words", InStr(p, "at most 15 words"))
-Check("ai prompt works without context", !InStr(AiGhost.BuildPrompt("", "hi there", 15), "Context:"))
+Check("ai prompt caps words", InStr(p, "At most 15 words"))
+Check("ai prompt is ChatML", SubStr(p, 1, 18) = "<|im_start|>system")
+Check("ai prompt ends in the assistant turn", SubStr(p, -22) = "<|im_start|>assistant`n")
+; The worked examples carry a "Context:" line of their own, so count them: one example
+; plus the live turn when there is context, one on its own when there is not.
+Check("ai prompt without context: only the worked example has context", (StrLen(q) - StrLen(StrReplace(q, "Context: "))) / 9 = 1)
+Check("ai prompt with context: the worked example plus the live one", (StrLen(p) - StrLen(StrReplace(p, "Context: "))) / 9 = 2)
 
 Check("ai clean strips quotes", AiGhost.CleanCompletion("'quoted text'", 15) = "quoted text" || AiGhost.CleanCompletion('"quoted text"', 15) = "quoted text")
 Check("ai clean flattens newline", AiGhost.CleanCompletion("line one`nline two", 15) = "line one line two")

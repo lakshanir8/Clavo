@@ -19,9 +19,15 @@ param(
 $ErrorActionPreference = "Stop"
 
 function BuildPrompt([string]$context, [string]$typed, [int]$maxWords) {
-    $p = "Continue the user's text with at most $maxWords words. Reply with only the continuation: no quotes, no explanation, no repetition of the user's text."
-    if ($context -ne "") { $p += "`nContext: $context" }
-    $p += "`nUser text: $typed`nContinuation:"
+    # Must stay byte-identical to AiGhost.BuildPrompt: ChatML template plus two worked examples.
+    $sys = "You continue text the user is still typing. Write NEW words that follow on from the last word they typed. " +
+           "Never repeat the text so far or the context: the reader has already read those words. At most $maxWords words, one line, no labels, no quotes, no explanation."
+    $p = "<|im_start|>system`n$sys<|im_end|>`n"
+    $p += "<|im_start|>user`nContext: The courier collects the samples on Monday.`nText so far: I have packed everything and<|im_end|>`n<|im_start|>assistant`nwill send you the tracking number once it is picked up.<|im_end|>`n"
+    $p += "<|im_start|>user`nText so far: Grocery list: coffee, milk,<|im_end|>`n<|im_start|>assistant`neggs, bread and the oat flour Ravi likes.<|im_end|>`n"
+    $p += "<|im_start|>user`n"
+    if ($context -ne "") { $p += "Context: $context`n" }
+    $p += "Text so far: $typed<|im_end|>`n<|im_start|>assistant`n"
     return $p
 }
 
@@ -56,7 +62,10 @@ try {
 
     $runOne = {
         param($prompt)
-        $body = @{ prompt = $prompt; n_predict = $NPredict; temperature = 0.2; cache_prompt = $true; stream = $false; stop = @("`n") } | ConvertTo-Json -Compress
+        $body = @{ prompt = $prompt; n_predict = $NPredict; temperature = 0.2; cache_prompt = $true; stream = $false;
+            stop = @("`n", "`n`n", "<|im_end|>", "<|im_start|>");
+            repeat_penalty = 1.15; repeat_last_n = 512;
+            dry_multiplier = 1.5; dry_base = 1.75; dry_allowed_length = 1; dry_penalty_last_n = 1024 } | ConvertTo-Json -Compress
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $r = $null; $err = ""
         try { $r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/completion" -ContentType 'application/json' -Body $body -TimeoutSec 120 }
