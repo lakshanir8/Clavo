@@ -19,3 +19,7 @@ _probe-*.ahk
 _probe-*.stdout.txt
 _probe-*.stderr.txt
 group-probe.log
+_hp-*.ahk
+_hp-*.stdout.txt
+_hp-*.stderr.txt
+harness-probe.log
