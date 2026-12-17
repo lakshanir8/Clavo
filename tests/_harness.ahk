@@ -34,7 +34,11 @@ Harness(path) {
     H_Group := "(start)"
     H_Passed := 0
     H_Failed := 0
-    FileDelete(path)
+    ; Only delete a file that is there. FileDelete on a path that does not exist is a no-op
+    ; on Windows but blocks indefinitely on some Windows API layers (wine), and a test
+    ; harness that can block on its first statement hides every real result behind a hang.
+    if FileExist(path)
+        try FileDelete(path)
     OnError(Crash)
     Say("harness: " path)
 }

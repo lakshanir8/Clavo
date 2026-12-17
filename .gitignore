@@ -23,3 +23,4 @@ _hp-*.ahk
 _hp-*.stdout.txt
 _hp-*.stderr.txt
 harness-probe.log
+tests/unit-results.txt
