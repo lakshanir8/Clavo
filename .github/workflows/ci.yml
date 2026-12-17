@@ -21,7 +21,7 @@ jobs:
           Invoke-WebRequest https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.19/AutoHotkey_2.0.19.zip -OutFile ahk.zip
           Expand-Archive -Force ahk.zip -DestinationPath ahk
 
-      - name: Engine unit tests (bounded: a hang fails in 4 minutes, not 15)
+      - name: "Engine unit tests (bounded - a hang fails in 4 minutes, not 15)"
         shell: pwsh
         run: pwsh tests\run-tests.ps1 -Script tests\unit.ahk -TimeoutSec 240 -Results tests\unit-results.txt
 
