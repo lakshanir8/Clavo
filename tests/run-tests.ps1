@@ -17,8 +17,12 @@ if ($Ahk -eq "") { $Ahk = Join-Path $PWD "ahk\AutoHotkey64.exe" }
 if (-not (Test-Path $Ahk)) { throw "AutoHotkey not found at $Ahk" }
 
 $name = [IO.Path]::GetFileNameWithoutExtension($Script)
-$out = Join-Path $env:TEMP "$name.stdout.txt"
-$err = Join-Path $env:TEMP "$name.stderr.txt"
+# Write the captured output where the workflow can upload it: RUNNER_TEMP when we are in
+# Actions, the user's TEMP otherwise. Without this the files land in the runner's user temp
+# and the artifact step never sees them.
+$capture = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$out = Join-Path $capture "$name.stdout.txt"
+$err = Join-Path $capture "$name.stderr.txt"
 Remove-Item $out, $err -ErrorAction SilentlyContinue
 
 Write-Host "== $Script (limit ${TimeoutSec}s)"
