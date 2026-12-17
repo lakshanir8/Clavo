@@ -86,6 +86,32 @@ en.Command('{"cmd":"actions"}')
 ev := FileRead(logPath, "UTF-8")
 Check("actions command lists them", InStr(ev, '"event":"actions"') && InStr(ev, '"label":"Shorten"'))
 
+; --- pause and resume: the journal, and the one entry point both routes use -------------
+en.SetPaused(true)
+ev := FileRead(logPath, "UTF-8")
+Check("pause is journalled", InStr(ev, '"event":"paused"'))
+en.SetPaused(false)
+ev := FileRead(logPath, "UTF-8")
+Check("resume is journalled", InStr(ev, '"event":"resumed"'))
+en.TogglePause()
+Check("one toggle pauses", en.paused = true)
+en.TogglePause()
+Check("the next toggle resumes", en.paused = false)
+; the fallback's decision: resume when still paused, do nothing when the hotkey already did it
+en.paused := true
+en.ResumeIfStillPaused()
+Check("the fallback resumes a pause that is still on", en.paused = false)
+ev := FileRead(logPath, "UTF-8")
+before := StrSplit(ev, '"event":"resumed"').Length - 1
+en.ResumeIfStillPaused()
+ev := FileRead(logPath, "UTF-8")
+Check("the fallback does nothing once the hotkey has resumed", (StrSplit(ev, '"event":"resumed"').Length - 1) = before && !en.paused)
+ch := Engine.ParseChord("^!p")
+Check("the pause chord parses to P with ctrl and alt", IsObject(ch) && ch["vk"] = GetKeyVK("p") && ch["ctrl"] && ch["alt"] && !ch["shift"])
+Check("the engine holds the parsed pause chord", IsObject(en.pauseChord) && en.pauseChord["vk"] = GetKeyVK("p"))
+Check("an unreadable chord parses to nothing", Engine.ParseChord("") = "" && Engine.ParseChord("nonsense+") = "")
+Check("a bare key parses with no modifiers", Engine.ParseChord("p")["vk"] = GetKeyVK("p") && !Engine.ParseChord("p")["ctrl"])
+
 ; --- the crash that CI caught, pinned -----------------------------------------
 Check("__New leaves dataDir assignable and empty", en.dataDir = dir)
 Check("DataFolder falls back to settingsPath when unset", Engine(nstore, cfg, HeadlessPresenter((ev) => 0)).DataFolder() != "")

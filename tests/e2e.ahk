@@ -60,6 +60,18 @@ WaitLog(needle, ms := 4000) {
     }
     return false
 }
+; Same, but only text written after a point in the log, so a second pause/resume cycle cannot be
+; satisfied by the first one's line.
+WaitLogAfter(needle, from, ms := 4000) {
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        log := LogText()
+        if StrLen(log) > from && InStr(SubStr(log, from + 1), needle)
+            return true
+        Sleep(50)
+    }
+    return false
+}
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -76,7 +88,6 @@ FollowsCaret(ms := 4000) {
     ; advances in coarse steps (measured: it held the line start for a whole word in two
     ; runs), so how far Notepad moved its caret is not something this test can assert.
     ; The log is key-sorted: caretSrc, caretX, caretY, ... popX.
-    global firstX
     t := A_TickCount
     while A_TickCount - t < ms {
         log := LogText()
@@ -85,11 +96,18 @@ FollowsCaret(ms := 4000) {
         while RegExMatch(log, '"caretSrc":"([a-z]+)"[^\n]*?"caretX":(\d+),"caretY":\d+[^\n]*?"popX":(\d+)', &m, pos) {
             last := m, pos := m.Pos + m.Len
         }
-        if IsObject(last) && (last[1] = "gti" || last[1] = "caretgetpos") && last[2] = last[3] && last[2] >= firstX
+        if IsObject(last) && (last[1] = "gti" || last[1] = "caretgetpos") && last[2] = last[3] && last[2] >= CaretBase()
             return true
         Sleep(50)
     }
     return false
+}
+CaretBase() {
+    ; The caret x a line starts at differs per machine (8 here, 38 on the CI runner), so the
+    ; baseline is the first caret x this run's log recorded, not a constant.
+    if RegExMatch(LogText(), '"caretX":(\d+)', &m)
+        return Integer(m[1])
+    return 0
 }
 CaretReport() {
     ; last caret/pop pair and where the caret came from, so a red run says why
@@ -99,7 +117,6 @@ CaretReport() {
     }
     return out = "" ? "no caret/pop pair in the log" : out
 }
-firstX := 64
 Run(Format('"{1}" "{2}\PromptPocket.ahk" --data "{3}" --nogui', ahk, root, data), , , &enginePid)
 Check("engine starts", WaitLog('"event":"ready"', 8000))
 Run("notepad.exe")
@@ -151,16 +168,22 @@ Check("Esc logs dismiss", WaitLog('"event":"dismiss"'))
 Sleep(300)
 Check("Esc did not paste", NotepadText() = "depl", NotepadText())
 
-; 6. pause hotkey stops suggestions
-Clear()
-Send("^!p")
-Check("pause logged", WaitLog('"event":"paused"'))
-before := StrLen(LogText())
-Send("deploy")
-Sleep(800)
-Check("no popup while paused", !InStr(SubStr(LogText(), before), '"event":"show"'))
-Send("^!p")
-Check("resume logged", WaitLog('"event":"resumed"'))
+; 6. pause hotkey stops suggestions, and the same chord gets you out again. Twice: one cycle
+; cannot tell a dropped press from a working one, and a pause with no route back is the trap
+; this test exists for.
+loop 2 {
+    Clear()
+    from := StrLen(LogText())
+    Send("^!p")
+    Check("pause logged", WaitLogAfter('"event":"paused"', from))
+    before := StrLen(LogText())
+    Send("deploy")
+    Sleep(800)
+    Check("no popup while paused", !InStr(SubStr(LogText(), before), '"event":"show"'))
+    from := StrLen(LogText())
+    Send("^!p")
+    Check("resume logged", WaitLogAfter('"event":"resumed"', from))
+}
 
 ; 7. no match -> no popup
 Clear()

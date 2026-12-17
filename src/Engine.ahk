@@ -12,6 +12,7 @@ class Engine {
         this.sel := 1
         this.visible := false
         this.paused := false
+        this.pauseChord := Engine.ParseChord(settings["pauseHotkey"])   ; for the input hook fallback
         this.dismissed := false     ; Esc pressed: stay quiet until the buffer resets
         this.hwnd := 0
         this.busy := false
@@ -643,8 +644,52 @@ class Engine {
 
     SetPaused(p) {
         this.paused := p ? true : false
-        this.Reset()
+        ; Journalled before anything else runs. The log write is the record that the user has a way
+        ; back: if the popup work below ever blocks or throws, the pause must still be visible.
         this.Log(Map("event", this.paused ? "paused" : "resumed"))
+        this.Reset()
+    }
+
+    ; One entry point for every route that toggles pause: the registered hotkey, the input hook
+    ; fallback and the tray.
+    TogglePause() {
+        this.SetPaused(!this.paused)
+    }
+
+    ; The fallback's decision, kept here so it can be tested without a desktop: resume only if the
+    ; engine is still paused, which is what makes it safe to fire after the hotkey has had its go.
+    ResumeIfStillPaused() {
+        if this.paused
+            this.TogglePause()
+    }
+
+    ; Parses a hotkey chord such as "^!p" into the virtual key and the modifiers it needs, so the
+    ; input hook can recognise the same chord when the registered hotkey does not fire.
+    ; Returns "" for anything it cannot read, and the caller then has no fallback route.
+    static ParseChord(chord) {
+        s := Trim(String(chord))
+        if s = ""
+            return ""
+        ctrl := false, alt := false, shift := false, win := false
+        while s != "" && InStr("^!+#$~*", SubStr(s, 1, 1)) {
+            c := SubStr(s, 1, 1)
+            if c = "^"
+                ctrl := true
+            else if c = "!"
+                alt := true
+            else if c = "+"
+                shift := true
+            else if c = "#"
+                win := true
+            s := SubStr(s, 2)
+        }
+        if s = ""
+            return ""
+        vk := 0
+        try vk := GetKeyVK(s)
+        if !vk
+            return ""
+        return Map("vk", vk, "ctrl", ctrl, "alt", alt, "shift", shift, "win", win)
     }
 
     ; Re-reads settings.json and applies the keys that can change while running.
@@ -666,7 +711,7 @@ class Engine {
         this.ai := ""                      ; rebuilt lazily with the new endpoint/limits
         if new["pauseHotkey"] != this.cfg["pauseHotkey"] {
             old := this.cfg["pauseHotkey"]
-            try Hotkey(new["pauseHotkey"], (*) => this.SetPaused(!this.paused), "On")
+            try Hotkey(new["pauseHotkey"], (*) => this.TogglePause(), "On")
             catch {
                 this.Log(Map("event", "error", "message", "bad pauseHotkey '" new["pauseHotkey"] "', kept '" old "'"))
                 new["pauseHotkey"] := old
@@ -675,6 +720,7 @@ class Engine {
                 try Hotkey(old, "Off")
                 this.cfg["pauseHotkey"] := new["pauseHotkey"]
             }
+            this.pauseChord := Engine.ParseChord(this.cfg["pauseHotkey"])
         }
         this.StopFocusWatch()
         this.StartFocusWatch()

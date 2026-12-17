@@ -144,8 +144,28 @@ ih.OnKeyDown := OnKey
 ih.OnEnd := (*) => ih.Start()
 ih.Start()
 
+ChordDown(ch) {
+    if ch["ctrl"] != (GetKeyState("Ctrl") ? true : false)
+        return false
+    if ch["alt"] != (GetKeyState("Alt") ? true : false)
+        return false
+    if ch["shift"] != (GetKeyState("Shift") ? true : false)
+        return false
+    if ch["win"] && !(GetKeyState("LWin") || GetKeyState("RWin"))
+        return false
+    return true
+}
+
 OnKey(h, vk, sc) {
     global eng
+    ; While paused the registered hotkey is the only way back, and a hotkey that does not fire leaves
+    ; the user with no route at all. The hook sees the same key, so it is the fallback route.
+    if (eng.paused && IsObject(eng.pauseChord) && vk = eng.pauseChord["vk"] && ChordDown(eng.pauseChord)) {
+        ; The registered hotkey fires within milliseconds of this same press. Give it that moment
+        ; first, then resume from here if it did not: a pause with no route back is the trap.
+        SetTimer(() => eng.ResumeIfStillPaused(), -150)
+        return
+    }
     if vk = 0x08 {
         eng.OnBackspace()
         return
@@ -175,12 +195,12 @@ Hotkey("$Up", HotKeyAct("Up", () => eng.Move(-1)))
 Hotkey("$Esc", HotKeyAct("Esc", () => eng.Dismiss()))
 HotIf()
 
-try Hotkey(cfg["pauseHotkey"], (*) => eng.SetPaused(!eng.paused))
+try Hotkey(cfg["pauseHotkey"], (*) => eng.TogglePause())
 
 
 if !headless {
     A_TrayMenu.Delete()
-    A_TrayMenu.Add("Pause / resume", (*) => eng.SetPaused(!eng.paused))
+    A_TrayMenu.Add("Pause / resume", (*) => eng.TogglePause())
     A_TrayMenu.Add("Quit", (*) => ExitApp())
     A_IconTip := "Clavo"
 }
