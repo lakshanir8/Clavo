@@ -25,7 +25,7 @@ if (-not (Test-Path $Ahk)) { throw "AutoHotkey not found at $Ahk (pass -Ahk)" }
 $full = (Resolve-Path $Script).Path
 $dir = Split-Path -Parent $full
 $lines = Get-Content -LiteralPath $full
-Set-Content -LiteralPath $Log -Value ("group probe of " $Script " (" $lines.Count " lines, " $TimeoutSec " s per probe) at " (Get-Date -Format o))
+Set-Content -LiteralPath $Log -Value ("group probe of {0} ({1} lines, {2} s per probe) at {3}" -f $Script, $lines.Count, $TimeoutSec, (Get-Date -Format o))
 
 # every section marker, plus the end of the file
 $bounds = @()
