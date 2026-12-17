@@ -28,6 +28,10 @@ jobs:
         if: always()
         shell: pwsh
         run: pwsh tests\group-probe.ps1 -Script tests\unit.ahk -TimeoutSec 60 -Log tests\group-probe.log
+      - name: Harness probe (diagnostic - includes vs harness, three cases)
+        if: always()
+        shell: pwsh
+        run: pwsh tests\harness-probe.ps1 -TimeoutSec 60 -Log tests\harness-probe.log
 
       - name: Model layer unit tests (routes, actions, DPAPI key store)
         shell: pwsh
@@ -233,6 +237,9 @@ jobs:
             tests/perf-results.txt
             tests/unit-results.txt
             tests/group-probe.log
+            tests/harness-probe.log
+            tests/_hp-*.stdout.txt
+            tests/_hp-*.stderr.txt
             tests/_probe-*.stdout.txt
             tests/_probe-*.stderr.txt
             tests/*.stdout.txt
