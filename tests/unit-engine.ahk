@@ -123,6 +123,29 @@ Check("the engine holds the parsed pause chord", IsObject(en.pauseChord) && en.p
 Check("an unreadable chord parses to nothing", Engine.ParseChord("") = "" && Engine.ParseChord("nonsense+") = "")
 Check("a bare key parses with no modifiers", Engine.ParseChord("p")["vk"] = GetKeyVK("p") && !Engine.ParseChord("p")["ctrl"])
 
+; --- the journal records a show even when the presenter cannot draw -----------------------
+; In headless mode the presenter's first act is a write to the shell's stdout pipe. If that
+; write blocks, the engine thread stops there: no timers, no hook callbacks, no log lines. So
+; the decision to show has to be in the journal before the presenter is called.
+class ThrowingPresenter {
+    Render(items, selected, x, y) {
+        throw Error("presenter blocked")
+    }
+    Hide() {
+        return
+    }
+}
+cfgT := Settings.Defaults()
+cfgT["logFile"] := dir "\throw.log"
+cfgT["headless"] := 1
+enT := Engine(nstore, cfgT, ThrowingPresenter())
+enT.dataDir := dir
+enT.items := [Map("id", "deploy", "title", "Deploy command", "text", "npm run deploy -- --prod", "tags", [], "apps", [], "score", 1)]
+try enT.Show("de")
+ev := FileRead(dir "\throw.log", "UTF-8")
+Check("a show is journalled before the presenter runs", InStr(ev, '"event":"show-intent"'))
+Check("the journalled show carries the query and the top match", InStr(ev, '"query":"de"') && InStr(ev, '"top":"deploy"'))
+
 ; --- the crash that CI caught, pinned -----------------------------------------
 Check("__New leaves dataDir assignable and empty", en.dataDir = dir)
 Check("DataFolder falls back to settingsPath when unset", Engine(nstore, cfg, HeadlessPresenter((ev) => 0)).DataFolder() != "")

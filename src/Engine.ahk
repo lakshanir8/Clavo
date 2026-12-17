@@ -520,6 +520,13 @@ class Engine {
             this.ui.query := q
         this.SyncGhost()
         this.lastPos := pos
+        ; Journalled before the presenter runs. In headless mode the presenter's first act is a
+        ; write to the shell's stdout pipe, and a write that blocks takes the whole engine thread
+        ; with it: no timers, no hook callbacks, no further log lines. That is exactly how a run
+        ; can sit with one "ready" line and no "show" even though the store matched, so the
+        ; decision to show is recorded before anything that can block.
+        this.Log(Map("event", "show-intent", "query", q, "top", this.items[1]["id"], "count", this.items.Length,
+            "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"]))
         this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
         SetTimer(this.repos, -50)
         ev := Map("event", "show", "query", q, "selected", this.sel, "top", this.items[1]["id"], "count", this.items.Length,
@@ -565,6 +572,7 @@ class Engine {
         this.visible := false
         this.items := []
         this.sel := 1
+        this.Log(Map("event", "hide-intent"))      ; same reason as show-intent
         this.ui.Hide()
         this.Log(Map("event", "hide"))
     }

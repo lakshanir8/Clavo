@@ -590,14 +590,30 @@ internal sealed class PopupContext : ApplicationContext
         _engine.Start();
         _ = Task.Run(async () =>
         {
-            string? line;
-            while ((line = await _engine.StandardOutput.ReadLineAsync()) != null)
+            // If this loop dies, the engine's stdout pipe stops draining and the engine blocks on
+            // its next write with no line anywhere to say why. A dead reader has to say so.
+            try
             {
-                // Copy before BeginInvoke: the closure captures the variable,
-                // not the value - without the copy a fast second line
-                // overwrites the first before the UI thread runs it.
-                var l = line;
-                _form.BeginInvoke((MethodInvoker)(() => _form.HandleEngineLine(l)));
+                string? line;
+                while ((line = await _engine.StandardOutput.ReadLineAsync()) != null)
+                {
+                    // Copy before BeginInvoke: the closure captures the variable,
+                    // not the value - without the copy a fast second line
+                    // overwrites the first before the UI thread runs it.
+                    var l = line;
+                    _form.BeginInvoke((MethodInvoker)(() => _form.HandleEngineLine(l)));
+                }
+                Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> {
+                    ["event"] = "shell_error", ["detail"] = "engine stdout closed" }));
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Log(JsonSerializer.SerializeToElement(new Dictionary<string, string> {
+                        ["event"] = "shell_error", ["detail"] = "engine stdout reader stopped: " + ex.Message }));
+                }
+                catch { }
             }
         });
     }
