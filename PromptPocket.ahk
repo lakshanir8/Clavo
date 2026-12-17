@@ -195,7 +195,7 @@ Hotkey("$Up", HotKeyAct("Up", () => eng.Move(-1)))
 Hotkey("$Esc", HotKeyAct("Esc", () => eng.Dismiss()))
 HotIf()
 
-try Hotkey(cfg["pauseHotkey"], (*) => eng.TogglePause())
+try Hotkey(cfg["pauseHotkey"], (*) => eng.HotkeyToggle())
 
 
 if !headless {

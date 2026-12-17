@@ -12,6 +12,7 @@ class Engine {
         this.sel := 1
         this.visible := false
         this.paused := false
+        this.fallbackResumeAt := 0   ; tick of a resume the input-hook fallback made, see HotkeyToggle
         this.pauseChord := Engine.ParseChord(settings["pauseHotkey"])   ; for the input hook fallback
         this.dismissed := false     ; Esc pressed: stay quiet until the buffer resets
         this.hwnd := 0
@@ -659,8 +660,22 @@ class Engine {
     ; The fallback's decision, kept here so it can be tested without a desktop: resume only if the
     ; engine is still paused, which is what makes it safe to fire after the hotkey has had its go.
     ResumeIfStillPaused() {
-        if this.paused
-            this.TogglePause()
+        if !this.paused
+            return
+        this.SetPaused(false)
+        this.fallbackResumeAt := A_TickCount
+    }
+
+    ; The registered hotkey's route. One press is answered by one route; if the fallback got there
+    ; first, the same press arriving late must be consumed, not turned into a fresh pause: that is
+    ; the trap this whole change exists to remove, coming in through the back door. The window is
+    ; only open after a fallback resume, so an ordinary quick press is never swallowed.
+    HotkeyToggle() {
+        if this.fallbackResumeAt && A_TickCount - this.fallbackResumeAt < 400 {
+            this.fallbackResumeAt := 0
+            return
+        }
+        this.TogglePause()
     }
 
     ; Parses a hotkey chord such as "^!p" into the virtual key and the modifiers it needs, so the

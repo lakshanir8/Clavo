@@ -101,6 +101,17 @@ Check("the next toggle resumes", en.paused = false)
 en.paused := true
 en.ResumeIfStillPaused()
 Check("the fallback resumes a pause that is still on", en.paused = false)
+; the late-press edge: the same press arriving through the hotkey after the fallback answered it
+; must be consumed, not turned into a pause again
+Check("the fallback records that it answered the press", en.fallbackResumeAt != 0)
+en.HotkeyToggle()
+Check("a late hotkey press after a fallback resume does not re-pause", en.paused = false)
+Check("the late press is consumed once", en.fallbackResumeAt = 0)
+en.HotkeyToggle()
+Check("the next press toggles normally", en.paused = true)
+en.fallbackResumeAt := 0
+en.TogglePause()
+Check("a plain toggle is never swallowed", en.paused = false)
 ev := FileRead(logPath, "UTF-8")
 before := StrSplit(ev, '"event":"resumed"').Length - 1
 en.ResumeIfStillPaused()
