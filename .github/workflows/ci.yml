@@ -162,23 +162,53 @@ jobs:
       - name: "Integration - real engine + shell popup + Notepad"
         shell: pwsh
         run: |
+          # Same shape as the selftest steps: a line per stage, the script's own checks echoed as
+          # they land, and a timeout that says so and exits 3 instead of dying silent. This step
+          # failed once at 40 s against 15 s when green, and with the checks written only at the
+          # end there was nothing to read.
+          function Stage([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
+          Remove-Item tests\integration-results.txt -ErrorAction SilentlyContinue
+          Stage "launching the integration script"
           $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "tests\integration-ui.ahk","$PWD\ahk\AutoHotkey64.exe","$PWD\out\Clavo.exe" -PassThru
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          for ($i = 0; $i -lt 40; $i++) {
+          $deadline = (Get-Date).AddSeconds(150)
+          $seen = 0
+          $shot = 0
+          while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
             Start-Sleep -Milliseconds 500
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
-            $bmp.Save("int_$($i.ToString('D2')).png")
-            $g.Dispose(); $bmp.Dispose()
-            if ($p.HasExited) { break }
+            if (Test-Path tests\integration-results.txt) {
+              $lines = @(Get-Content tests\integration-results.txt -ErrorAction SilentlyContinue)
+              if ($lines.Count -gt $seen) {
+                $lines[$seen..($lines.Count - 1)] | ForEach-Object { Write-Host "check: $_" }
+                $seen = $lines.Count
+              }
+            }
+            if ($shot -lt 40) {
+              try {
+                $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+                $bmp.Save("int_$($shot.ToString('D2')).png")
+                $g.Dispose()
+                $bmp.Dispose()
+              } catch { }
+              $shot++
+            }
           }
-          $p.WaitForExit(120000)
-          if (Test-Path tests\integration-results.txt) { Get-Content tests\integration-results.txt }
+          $timedOut = -not $p.HasExited
+          if ($timedOut) { try { $p.Kill() } catch {} ; Stage "TIMEOUT: the integration script did not finish in 150 s, killed" }
+          else { Stage ("the integration script exited with code " + $p.ExitCode) }
+          Stage "--- checks the script wrote"
+          if (Test-Path tests\integration-results.txt) { Get-Content tests\integration-results.txt } else { Stage "the script wrote no results file" }
           $log = Join-Path $env:TEMP "pp-int\events.log"
-          if (Test-Path $log) { Copy-Item $log engine-events.log }
+          if (Test-Path $log) { Copy-Item $log engine-events.log; Stage "--- engine log"; Get-Content $log } else { Stage "no engine log was written" }
+          $err = Join-Path $env:TEMP "pp-int\engine-error.log"
+          if (Test-Path $err) { Stage "--- engine-error.log"; Get-Content $err }
+          Stage "--- data dir"
+          Get-ChildItem (Join-Path $env:TEMP "pp-int") -ErrorAction SilentlyContinue | Format-Table Name,Length
+          if ($timedOut) { Write-Host "INTEGRATION FAILED: timed out before the script finished"; exit 3 }
           exit $p.ExitCode
 
       - name: "Tray menu selftest - pause/resume/quit reach the engine"

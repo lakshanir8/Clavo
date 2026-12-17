@@ -16,16 +16,24 @@ logf := data "\events.log"
 FileAppend('{"logFile":"' StrReplace(logf, "\", "\\") '","clipboardRestoreMs":400}', data "\settings.json", "UTF-8")
 
 report := "", failed := 0
-; An unhandled error ends the thread and the process then exits 0, which reads as a pass.
+; Each check is written as it runs, not only in the summary at the end: this step once failed
+; after 40 s against 15 s when green, and a results file written only at the end left nothing
+; to read. OnError above would have swallowed the error too, so both are recorded.
+resPath := A_ScriptDir "\..\tests\integration-results.txt"
+if FileExist(resPath)
+    try FileDelete(resPath)
 OnCrash(e, mode) {
-    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, A_ScriptDir "\..\tests\integration-results.txt", "UTF-8")
+    global resPath
+    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, resPath, "UTF-8")
     ExitApp(3)
 }
 Check(name, cond, extra := "") {
-    global report, failed
-    report .= (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "") "`n"
+    global report, failed, resPath
+    line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
+    report .= line "`n"
     if !cond
         failed++
+    FileAppend(line "`n", resPath, "UTF-8")
 }
 LogText() {
     static last := ""
@@ -94,7 +102,7 @@ Check("popup window visible when placed", InStr(sl, '"visible":true') > 0)
 Check("popup follows caret moves", InStr(sl, '"event":"moved"') > 0)
 
 try FileCopy(shellLog, root "\shell-events.ndjson", 1)
-FileAppend(report, root "\tests\integration-results.txt", "UTF-8")
+FileAppend("failed=" failed "`n", resPath, "UTF-8")
 try ProcessClose("notepad.exe")
 try ProcessClose(shellPid)
 ExitApp(failed)
