@@ -62,3 +62,36 @@ samples against 0 of 24 for the Instruct model. The model is not a code
 setting - point `aiEndpoint` at whichever local `llama-server` is running.
 Events: `{"event":"ai-context","chars":N}` (field text captured on focus), `{"event":"ai-request","chars":N,"ctxChars":N}`, `{"event":"ai-ghost","ms":N,"tps":N.N,"len":N,"caretX":..,"caretY":..}` (request-to-ghost ms and server tokens/sec), `{"event":"ai-error","message":"..","ms":N}`. Accept logs `{"event":"paste","id":"ai","erased":N}`.
 A UI may push surrounding page context with `{"cmd":"ai-context","text":".."}` (kept in memory, capped to `aiContextChars`, replaced per push).
+
+## Model layer and in-place actions (added Dec 17, 2026, branch engine/models-and-in-place-actions)
+
+Commands a UI may send, in addition to the ones above:
+
+```json
+{"cmd":"action","name":"rewrite|expand|shorten|fill","instruction":"optional text for fill"}
+{"cmd":"undo"}
+{"cmd":"set-key","key":"..."}      // stored with DPAPI, never echoed back, never logged
+{"cmd":"clear-key"}
+{"cmd":"key-status"}               // -> key-status event
+{"cmd":"model-status"}             // -> model-status event
+{"cmd":"actions"}                  // -> actions event
+```
+
+Events the engine emits:
+
+```json
+{"event":"action-request","name":"rewrite","route":"local|key","api":"llamacpp|openai|anthropic","src":"selection|none","inChars":42,"readMs":18}
+{"event":"action","name":"rewrite","ok":1,"src":"selection","inChars":42,"outChars":45,"readMs":18,"modelMs":940,"applyMs":9,"ms":968,"route":"local","api":"llamacpp","undo":1}
+{"event":"action-refused","name":"rewrite","reason":"password|readonly|excluded|self|paused|busy|unknown|disabled|no-route|needs-selection|needs-instruction|too-long","detail":"...","inChars":0}
+{"event":"action-error","name":"rewrite","message":"focus changed, nothing pasted|typed during the request, nothing pasted|empty reply|clipboard unavailable|http 401 - ...","ms":900}
+{"event":"undo","ok":1,"how":"ctrl-z","name":"rewrite"}   // or ok:0 with reason nothing|expired|focus-changed|typed-since
+{"event":"key-status","present":1,"bytes":312,"store":"dpapi"}
+{"event":"key-set","ok":1,"bytes":312}                    // ok:0 carries an error; the key is never in it
+{"event":"key-cleared","ok":1}
+{"event":"model-status","route":"local","ok":1,"api":"llamacpp","base":"http://127.0.0.1:8089","model":"","keyPresent":0,"keyBytes":0,"pollMs":25,"actions":[{"name":"rewrite","label":"Rewrite","mode":"replace","needs":"selection"}]}
+{"event":"ai-request", ... ,"route":"local","api":"llamacpp"}   // route/api added; "why" when there is no usable route
+{"event":"ai-error","message":"...","ms":900,"route":"key"}
+```
+
+No event carries field text, a prompt, a reply or a key: only lengths, timings
+and reasons. The key's presence is reported, never its value.

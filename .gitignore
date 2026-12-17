@@ -7,3 +7,8 @@ frame_*.png
 notepad_*.png
 int_*.png
 *.mp4
+unit-model-results.txt
+model-perf.txt
+model-perf.json
+installer/payload/
+installer/Clavo-Setup-*.exe

@@ -79,6 +79,44 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
 
 ## Status (milestone log, newest first)
 
+### M16 - Model layer: two routes, and actions that finish the job (Dec 17, 2026) - branch `engine/models-and-in-place-actions`
+- Models, both routes and no third: `local` (a model on this machine, loopback
+  only, no account, no key, no network, no bill) is the default; `key` (the
+  user's own API key to any OpenAI-compatible provider, or Anthropic) is the
+  second. Three dialects: llama.cpp `/completion`, OpenAI `/v1/chat/completions`
+  (also covers Ollama and LM Studio), Anthropic `/v1/messages`. A non-loopback
+  address on the local route is refused in code, not by convention.
+- The key is DPAPI-protected (current user, app-bound entropy) in
+  `%APPDATA%\PromptPocket\secrets.dat`: never in settings.json, never in the
+  log, never on a command line. `--set-key-stdin` / `--key-status` and the
+  `set-key` / `model-status` commands report presence and sizes only.
+- In-place actions instead of suggestions: rewrite, expand, shorten, fill, each
+  with a hotkey and an undo. They act on the selection or the caret, refuse
+  password/read-only/excluded fields before reading anything, never paste into a
+  window the user has left, never paste over text typed during the request, and
+  refuse undo once the user has typed (so it cannot eat their typing).
+- Latency is measured, not claimed: `tests/perf-model.ahk` drives the real
+  client through every route and dialect and reports min/p50/p95/max plus the
+  engine-only cost in microseconds; `bench/mock-model-server.py` gives it a
+  server with no model, and `bench/run-model-bench.ps1` runs it against a real
+  `llama-server` on Windows. The async client's poll interval (`aiPollMs`, 25 ms)
+  is reported as the floor it adds.
+- The ghost prompt is byte-identical to the measured one: `AiGhost.BuildPrompt`
+  now renders from `AiGhost.Messages`, and a unit test pins the exact bytes.
+- Release gap: GPL-3.0 `LICENSE` added (the lakshanir8 standard), and
+  `installer/Clavo.nsi` + `installer/build.ps1` build a per-user NSIS installer
+  (no admin prompt, Start-menu shortcut, optional autostart, uninstaller that
+  keeps the user's data).
+- Proven: `tests/unit-model.ahk` 92 of 92 (routes, urls, headers, bodies, replies,
+  action messages/clean/apply, DPAPI round trip, the key is not on disk in the
+  clear, settings clamps) on a Windows-API runtime; the existing `tests/unit.ahk`
+  96 of 96 still green. Protocol conformance against the mock server: the engine
+  sends prompt/n_predict/stream:false to `/completion` and is answered 200.
+- Not proven: nothing here has run on a real Windows PC or with a real model;
+  the latency numbers need a Windows run (CI step added); the installer is
+  written but not built or run; the action hotkeys and the selection read have
+  not been exercised against a real edit control.
+
 ### M15 - AI ghost companion: local LLM completions (Dec 10, 2026) - pushed, CI run 48398990785 green
 - New setting `ghostSource`: `notes` (default, unchanged behavior) or `ai`.
   In AI mode the ghost text comes from a local model instead of the notes
@@ -417,6 +455,12 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   and a follow-up `caret` event re-reads the caret ~50 ms after each keystroke
   because the target app moves its caret after the key arrives (measured x
   moved 64 -> 96 after "DEPL"). The shell moves the popup on `caret`.
+
+## Licence
+
+GNU General Public License v3.0 - see [LICENSE](LICENSE). Clavo is free software:
+it costs nothing, asks for no account, and runs the model on your own machine or
+on your own key.
 
 ## Credits
 

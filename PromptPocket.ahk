@@ -13,10 +13,15 @@
 #Include src\Presenter.ahk
 #Include src\Engine.ahk
 #Include src\AiGhost.ahk
+#Include src\Model.ahk
+#Include src\Actions.ahk
+#Include src\Secret.ahk
 ; Clavo engine. Options:
 ;   --data <dir>    data folder (default %APPDATA%\PromptPocket)
 ;   --headless      no native popup; emit JSON events on stdout, accept commands via WM_COPYDATA
 ;   --search <q> [--app <exe>]   print ranked JSON results and exit (no typing hooks)
+;   --key-status                 print whether a provider key is stored (never the key) and exit
+;   --set-key-stdin              store a provider key read from stdin (DPAPI), print the result and exit
 ; Add nothing else to this file: logic belongs in src\.
 
 Trace(m) {
@@ -30,6 +35,7 @@ SetKeyDelay(-1)
 SendMode("Input")
 
 dataDir := A_AppData "\PromptPocket", headless := false, searchQ := "", appExe := "", nogui := false
+keyStatus := false, setKeyStdin := false
 i := 1
 while i <= A_Args.Length {
     a := A_Args[i]
@@ -39,6 +45,10 @@ while i <= A_Args.Length {
         nogui := true
     else if a = "--headless"
         headless := true
+    else if a = "--key-status"
+        keyStatus := true
+    else if a = "--set-key-stdin"
+        setKeyStdin := true
     else if a = "--search" && i < A_Args.Length
         searchQ := A_Args[++i]
     else if a = "--app" && i < A_Args.Length
@@ -75,6 +85,24 @@ try {
 }
 
 Trace("after init")
+
+; Key management from a terminal, no window: nothing secret is ever passed on the command
+; line, so the key arrives on stdin and the result printed carries sizes only.
+if (keyStatus || setKeyStdin) {
+    if setKeyStdin {
+        k := Trim(FileRead("*", "UTF-8"))
+        try {
+            n := Secret.Set(dataDir, k)
+            FileAppend(Json.Stringify(Map("ok", 1, "bytes", n, "store", "dpapi"), "", "") "`n", "*", "UTF-8-RAW")
+        } catch as e {
+            FileAppend(Json.Stringify(Map("ok", 0, "error", e.Message), "", "") "`n", "*", "UTF-8-RAW")
+            ExitApp(1)
+        }
+    }
+    st := Secret.Status(dataDir)
+    FileAppend(Json.Stringify(Map("event", "key-status", "present", st["present"], "bytes", st["bytes"], "store", st["store"]), "", "") "`n", "*", "UTF-8-RAW")
+    ExitApp(0)
+}
 if searchQ != "" {
     r := Ranker.Rank(nstore, searchQ, Map("exe", appExe, "title", appExe), cfg["maxResults"])
     FileAppend(Json.Stringify(r, "", "") "`n", "*", "UTF-8-RAW")
@@ -84,7 +112,10 @@ if searchQ != "" {
 presenter := headless ? HeadlessPresenter((ev) => Engine.Stdout(Json.Stringify(ev, "", ""))) : NativePresenter(cfg)
 eng := Engine(nstore, cfg, presenter)
 eng.settingsPath := dataDir "\settings.json"
+eng.dataDir := dataDir
+eng.keyValue := Secret.Get(dataDir)     ; DPAPI; "" when the key route is not in use
 eng.StartFocusWatch()
+eng.RegisterActionHotkeys()
 
 ; hidden window that receives UI commands (title "PromptPocketEngine")
 cmdWin := Gui(, "PromptPocketEngine")

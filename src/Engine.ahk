@@ -22,7 +22,12 @@ class Engine {
         this.focusHwnd := 0            ; focused control the popup was last loaded for
         this.focusTimerOn := false
         this.focusPoll := ObjBindMethod(this, "PollFocus")
-        this.ai := ""                  ; AiGhost client, created lazily (ghostSource "ai")
+        this.ai := ""                  ; AiClient, created lazily (ghost or action request in flight)
+        this.keyValue := ""            ; the user's own API key, from Secret at startup; never logged
+        this.dataDir := ""             ; set by the entry point; DataDir() falls back to settingsPath
+        this.act := ""                 ; action request in flight (Map) or ""
+        this.undo := ""                ; last applied action, for UndoLast()
+        this.hotkeysRegistered := []    ; action hotkeys we turned on, so a reload can turn them off
         this.aiGhostText := ""         ; current AI ghost ("" = none)
         this.aiCtx := ""               ; field/page context for the model (memory only, never logged)
         this.aiReqQ := ""              ; typed buffer the in-flight request was made for
@@ -87,9 +92,17 @@ class Engine {
     Reset() {
         this.chars := []
         this.dismissed := false
-        if this.ai
+        if this.ai && !IsObject(this.act)   ; a keystroke does not cancel an action the user asked for
             this.ai.Cancel()
         this.Hide()
+    }
+
+    DataDir() {
+        if this.dataDir != ""
+            return this.dataDir
+        if this.settingsPath != ""
+            return RegExReplace(this.settingsPath, "\\[^\\]+$")
+        return A_AppData "\PromptPocket"
     }
 
     ; ---- focus watch (typing bar / search bar detection) --------------------
@@ -186,6 +199,8 @@ class Engine {
     AiFire() {
         if !this.AiMode() || this.paused || this.dismissed
             return
+        if IsObject(this.act)                     ; an action the user asked for owns the model
+            return
         q := this.Query
         if StrLen(q) < this.cfg["minChars"]
             return
@@ -196,19 +211,31 @@ class Engine {
             return
         try {
             if !this.ai
-                this.ai := AiGhost(this.cfg, ObjBindMethod(this, "AiDone"))
+                this.ai := AiClient(this.cfg, ObjBindMethod(this, "AiDone"))
+            route := Model.Route(this.cfg, this.keyValue)
             this.aiReqQ := q
-            this.ai.Request(AiGhost.BuildPrompt(this.aiCtx, q, this.cfg["aiMaxWords"]))
-            this.Log(Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx)))
+            this.ai.Request(Map("kind", "ghost", "route", route,
+                "messages", Model.GhostMessages(this.aiCtx, q, this.cfg["aiMaxWords"]),
+                "opts", Map("maxWords", this.cfg["aiMaxWords"])))
+            ev := Map("event", "ai-request", "chars", StrLen(q), "ctxChars", StrLen(this.aiCtx), "route", route["route"])
+            if route["ok"]
+                ev["api"] := route["api"]
+            else
+                ev["why"] := route["why"]
+            this.Log(ev)
         } catch as e {
             this.Log(Map("event", "ai-error", "message", "fire: " e.Message))
         }
     }
 
     ; Completion arrived (text "" = failed/slow: stay silent, notes ghost is unaffected).
-    AiDone(id, text, ms, tps) {
+    AiDone(id, text, ms, tps, info := 0) {
         if !this.ai || id != this.ai.reqId || this.paused || this.dismissed
             return
+        if IsObject(this.act) && this.act["id"] = id
+            return this.ActionDone(id, text, ms, tps, info)
+        if IsObject(info) && !info["ok"]
+            return this.Log(Map("event", "ai-error", "message", info["error"], "ms", ms, "route", info["route"]))
         if this.Query != this.aiReqQ            ; typed on while the model worked; the newer request owns the ghost
             return
         try {
@@ -232,6 +259,205 @@ class Engine {
         this.ui.Render([], 1, pos["x"], pos["y"])
         this.Log(Map("event", "ai-ghost", "ms", ms, "tps", Round(tps, 1), "len", StrLen(this.aiGhostText),
             "caretX", pos["x"], "caretY", pos["y"]))
+    }
+
+    ; ---- action hotkeys ------------------------------------------------
+    ; One global hotkey per action plus undo, registered at start and again on a settings
+    ; reload (old keys are turned off first). A key that Windows refuses is logged, not fatal.
+    static ActionHotkeyKeys() => Map("rewrite", "actionRewrite", "expand", "actionExpand", "shorten", "actionShorten", "fill", "actionFill")
+
+    RegisterActionHotkeys() {
+        for k in this.hotkeysRegistered
+            try Hotkey(k, "Off")
+        this.hotkeysRegistered := []
+        if !this.cfg["actionsEnabled"]
+            return
+        for name, setting in Engine.ActionHotkeyKeys() {
+            key := Trim(String(this.cfg[setting]))
+            if key = ""
+                continue
+            try {
+                Hotkey(key, this.RunAction.Bind(name))
+                this.hotkeysRegistered.Push(key)
+            } catch as e {
+                this.Log(Map("event", "error", "message", "bad hotkey '" key "' for " name ": " e.Message))
+            }
+        }
+        key := Trim(String(this.cfg["actionUndo"]))
+        if key != "" {
+            try {
+                Hotkey(key, this.UndoLast)
+                this.hotkeysRegistered.Push(key)
+            } catch as e {
+                this.Log(Map("event", "error", "message", "bad hotkey '" key "' for undo: " e.Message))
+            }
+        }
+    }
+
+    ; ---- in-place actions ----------------------------------------------
+    ; The model changes what is already on screen: the selection (rewrite, shorten, fill) or
+    ; the text at the caret (expand). Trust gates run first, so nothing is read from a field
+    ; we would not suggest in, and nothing is pasted into a window the user has left.
+    RunAction(name, instruction := "") {
+        if !this.cfg["actionsEnabled"]
+            return this.ActionRefuse(name, "disabled")
+        if this.paused
+            return this.ActionRefuse(name, "paused")
+        spec := ""
+        try spec := Actions.Spec(name)
+        catch
+            return this.ActionRefuse(name, "unknown")
+        if this.busy
+            return this.ActionRefuse(name, "busy")
+        if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
+            return this.ActionRefuse(name, "password")
+        ctx := Win.ActiveCtx()
+        if StrLower(ctx["exe"]) = "clavo.exe"
+            return this.ActionRefuse(name, "self")
+        if Win.IsExcluded(ctx, this.cfg["excludeApps"])
+            return this.ActionRefuse(name, "excluded")
+        det := Focus.Detect()
+        if IsObject(det) && (det["kind"] = "password" || det["kind"] = "readonly")
+            return this.ActionRefuse(name, det["kind"])
+        route := Model.Route(this.cfg, this.keyValue)
+        if !route["ok"]
+            return this.ActionRefuse(name, "no-route", route["why"])
+        t0 := A_TickCount
+        sel := this.ReadSelection()
+        text := sel["text"]
+        src := sel["src"]
+        readMs := A_TickCount - t0
+        if src = "none" && spec["needs"] = "selection"
+            return this.ActionRefuse(name, "needs-selection")
+        if src = "none" && spec["name"] = "fill" && Trim(String(instruction)) = "" && Trim(ctx["title"]) = ""
+            return this.ActionRefuse(name, "needs-instruction")
+        if StrLen(text) > this.cfg["actionMaxChars"]
+            return this.ActionRefuse(name, "too-long", "", StrLen(text))
+        if !this.ai
+            this.ai := AiClient(this.cfg, ObjBindMethod(this, "AiDone"))
+        msgs := Actions.Messages(spec, text, Map("exe", ctx["exe"], "title", ctx["title"], "instruction", instruction))
+        id := this.ai.Request(Map("kind", "action", "route", route, "messages", msgs,
+            "opts", Map("maxTokens", Actions.MaxTokens(spec, text), "multiline", spec["multiline"])))
+        this.act := Map("id", id, "name", name, "spec", spec, "text", text, "src", src,
+            "hwnd", ctx["hwnd"], "exe", ctx["exe"], "readMs", readMs, "t0", t0)
+        this.Log(Map("event", "action-request", "name", name, "route", route["route"], "api", route["api"],
+            "src", src, "inChars", StrLen(text), "readMs", readMs))
+        return true
+    }
+
+    ActionRefuse(name, reason, detail := "", chars := "") {
+        ev := Map("event", "action-refused", "name", name, "reason", reason)
+        if detail != ""
+            ev["detail"] := detail
+        if chars != ""
+            ev["inChars"] := chars
+        this.Log(ev)
+        return false
+    }
+
+    ; The reply arrived: apply it, or say why not. Never pastes into another window, never
+    ; overwrites something the user typed while the model was working.
+    ActionDone(id, text, ms, tps, info) {
+        act := this.act
+        this.act := ""
+        if !IsObject(act)
+            return
+        name := act["name"]
+        spec := act["spec"]
+        if IsObject(info) && !info["ok"]
+            return this.Log(Map("event", "action-error", "name", name, "message", info["error"], "ms", ms))
+        out := Actions.Clean(text, spec)
+        if out = ""
+            return this.Log(Map("event", "action-error", "name", name, "message", "empty reply", "ms", ms))
+        if Win.ActiveCtx()["hwnd"] != act["hwnd"]
+            return this.Log(Map("event", "action-error", "name", name, "message", "focus changed, nothing pasted", "ms", ms, "outChars", StrLen(out)))
+        if this.chars.Length
+            return this.Log(Map("event", "action-error", "name", name, "message", "typed during the request, nothing pasted", "ms", ms, "outChars", StrLen(out)))
+        plan := Actions.Apply(spec, act["src"], act["text"], out)
+        applyAt := A_TickCount
+        this.busy := true
+        ok := Win.PasteText(plan["text"], plan["erase"], this.cfg["clipboardRestoreMs"])
+        SetTimer(() => (this.busy := false), -120)
+        applyMs := A_TickCount - applyAt
+        if !ok
+            return this.Log(Map("event", "action-error", "name", name, "message", "clipboard unavailable", "ms", ms))
+        this.undo := Map("original", act["text"], "applied", plan["text"], "hwnd", act["hwnd"], "exe", act["exe"],
+            "src", act["src"], "name", name, "ts", A_TickCount)
+        this.chars := []
+        this.dismissed := false
+        ev := Map("event", "action", "name", name, "ok", 1, "src", act["src"],
+            "inChars", StrLen(act["text"]), "outChars", StrLen(plan["text"]),
+            "readMs", act["readMs"], "modelMs", ms, "applyMs", applyMs, "ms", A_TickCount - act["t0"], "undo", 1)
+        if IsObject(info) {
+            ev["route"] := info["route"]
+            ev["api"] := info["api"]
+        }
+        this.Log(ev)
+    }
+
+    ; The user's selection, read with ^c and the clipboard handed straight back.
+    ; Only on an explicit hotkey or command, never on a keystroke.
+    ReadSelection(timeout := 0.4) {
+        prev := ClipboardAll()
+        A_Clipboard := ""
+        Send("^c")
+        got := ClipWait(timeout, 1)
+        text := got ? A_Clipboard : ""
+        A_Clipboard := prev
+        return Map("text", text, "src", text = "" ? "none" : "selection")
+    }
+
+    ; Put back what was there before the last action. The app's own undo restores exactly,
+    ; formatting included; it is refused when the user has typed since (that undo would hit
+    ; their typing instead) or moved to another window.
+    UndoLast() {
+        if !IsObject(this.undo)
+            return this.Log(Map("event", "undo", "ok", 0, "reason", "nothing"))
+        u := this.undo
+        this.undo := ""
+        if A_TickCount - u["ts"] > 60000
+            return this.Log(Map("event", "undo", "ok", 0, "reason", "expired"))
+        if Win.ActiveCtx()["hwnd"] != u["hwnd"]
+            return this.Log(Map("event", "undo", "ok", 0, "reason", "focus-changed"))
+        if this.chars.Length
+            return this.Log(Map("event", "undo", "ok", 0, "reason", "typed-since"))
+        this.busy := true
+        Send("^z")
+        SetTimer(() => (this.busy := false), -120)
+        this.Log(Map("event", "undo", "ok", 1, "how", "ctrl-z", "name", u["name"]))
+    }
+
+    ; What the model layer is set to, for a settings UI. Never includes the key.
+    ModelStatus() {
+        route := Model.Route(this.cfg, this.keyValue)
+        st := Secret.Status(this.DataDir())
+        ev := Map("event", "model-status", "route", route["route"], "ok", route["ok"],
+            "keyPresent", st["present"], "keyBytes", st["bytes"], "actions", Actions.List(), "pollMs", this.cfg["aiPollMs"])
+        if route["ok"] {
+            ev["api"] := route["api"]
+            ev["base"] := route["base"]
+            ev["model"] := route["model"]
+        } else
+            ev["why"] := route["why"]
+        this.Log(ev)
+    }
+
+    SetKey(key) {
+        try {
+            n := Secret.Set(this.DataDir(), key)
+            this.keyValue := Secret.Get(this.DataDir())
+            this.ai := ""
+            this.Log(Map("event", "key-set", "ok", 1, "bytes", n))
+        } catch as e {
+            this.Log(Map("event", "key-set", "ok", 0, "error", e.Message))
+        }
+    }
+
+    ClearKey() {
+        ok := Secret.Clear(this.DataDir())
+        this.keyValue := ""
+        this.ai := ""
+        this.Log(Map("event", "key-cleared", "ok", ok ? 1 : 0))
     }
 
     ; ---- core ---------------------------------------------------------
@@ -363,6 +589,11 @@ class Engine {
 
     Dismiss() {
         this.dismissed := true
+        if IsObject(this.act) {          ; Esc drops an action the user asked for
+            this.act := ""
+            if this.ai
+                this.ai.Cancel()
+        }
         this.Hide()
         this.Log(Map("event", "dismiss"))
     }
@@ -428,7 +659,9 @@ class Engine {
             return
         }
         for k in ["theme", "minChars", "maxResults", "triggerMode", "triggerPrefix", "excludeApps", "skipPasswordFields", "clipboardRestoreMs", "focusMode",
-            "ghostSource", "aiEndpoint", "aiMaxWords", "aiDebounceMs", "aiTimeoutMs", "aiContextChars"]
+            "ghostSource", "aiEndpoint", "aiMaxWords", "aiDebounceMs", "aiTimeoutMs", "aiContextChars",
+            "modelRoute", "localApi", "localModel", "keyApi", "keyBase", "keyModel", "aiPollMs",
+            "actionsEnabled", "actionRewrite", "actionExpand", "actionShorten", "actionFill", "actionUndo", "actionMaxChars"]
             this.cfg[k] := new[k]
         this.ai := ""                      ; rebuilt lazily with the new endpoint/limits
         if new["pauseHotkey"] != this.cfg["pauseHotkey"] {
@@ -445,6 +678,7 @@ class Engine {
         }
         this.StopFocusWatch()
         this.StartFocusWatch()
+        this.RegisterActionHotkeys()
         this.focusHwnd := 0            ; re-detect the current field under the new mode
         this.Reset()
         this.Log(Map("event", "settings-reloaded", "theme", this.cfg["theme"] = "auto" ? "system" : this.cfg["theme"]))
@@ -531,6 +765,15 @@ class Engine {
                     this.aiCtx := n > 0 && StrLen(t) > n ? SubStr(t, -n) : t
                     this.Log(Map("event", "ai-context", "chars", StrLen(this.aiCtx)))   ; length only, never the text
                 }
+            case "action": this.RunAction(c.Has("name") ? String(c["name"]) : "", c.Has("instruction") ? String(c["instruction"]) : "")
+            case "undo": this.UndoLast()
+            case "set-key": this.SetKey(c.Has("key") ? String(c["key"]) : "")
+            case "clear-key": this.ClearKey()
+            case "key-status":
+                st := Secret.Status(this.DataDir())
+                this.Log(Map("event", "key-status", "present", st["present"], "bytes", st["bytes"], "store", st["store"]))
+            case "model-status": this.ModelStatus()
+            case "actions": this.Log(Map("event", "actions", "items", Actions.List()))
             case "quit": ExitApp()
         }
     }

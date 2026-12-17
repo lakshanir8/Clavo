@@ -10,8 +10,15 @@ class Settings {
         "triggerMode", "always",      ; "always" = as you type, "prefix" = only after triggerPrefix
         "triggerPrefix", ";",
         "focusMode", "popup",          ; typing/search bar focused: "off" | "popup" (top notes) | "ghost" (inline suggestion)
-        "ghostSource", "notes",        ; ghost focus mode: "notes" (top note) | "ai" (local model via llama.cpp server)
-        "aiEndpoint", "http://127.0.0.1:8089",  ; llama-server base URL (local only)
+        "ghostSource", "notes",        ; ghost focus mode: "notes" (top note) | "ai" (model, see modelRoute)
+        "modelRoute", "local",          ; "local" (a model on this machine, loopback only) | "key" (the user's own API key)
+        "localApi", "llamacpp",         ; local dialect: "llamacpp" (/completion) | "openai" (/v1/chat/completions: Ollama, LM Studio)
+        "localModel", "",               ; model name for the "openai" local dialect; llama.cpp ignores it
+        "keyApi", "openai",             ; key dialect: "openai" (/v1/chat/completions) | "anthropic" (/v1/messages)
+        "keyBase", "https://api.openai.com",
+        "keyModel", "",                 ; required by the key route; never guessed
+        "aiPollMs", 25,                  ; response poll interval: lower = less lag, more wakeups
+        "aiEndpoint", "http://127.0.0.1:8089",  ; local route base URL (loopback only, enforced)
         "aiMaxWords", 15,               ; ghost length cap
         "aiDebounceMs", 500,            ; pause after the last keystroke before asking the model
         "aiTimeoutMs", 9000,            ; give up on a slow completion
@@ -21,6 +28,13 @@ class Settings {
         "skipPasswordFields", 1,
         "clipboardRestoreMs", 450,
         "excludeApps", ["keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe", "lastpass.exe"],
+        "actionsEnabled", 1,           ; in-place actions (rewrite/expand/shorten/fill) on or off
+        "actionRewrite", "^!r",        ; act on the selection: same meaning, better words
+        "actionExpand", "^!e",         ; continue the selection, or the text at the caret
+        "actionShorten", "^!s",        ; cut words, keep every fact
+        "actionFill", "^!f",           ; write the field the user is in
+        "actionUndo", "^!z",           ; put back what was there before the last action
+        "actionMaxChars", 6000,        ; never read or rewrite more than this in one go
         "logFile", "",               ; JSON-lines event log (used by tests and the UI bridge)
         "headless", 0                ; 1 = no native popup, emit events on stdout, accept commands
     )
@@ -57,6 +71,15 @@ class Settings {
             s["focusMode"] := "off"                        ; unknown value: feature stays off
         if s["ghostSource"] != "notes" && s["ghostSource"] != "ai"
             s["ghostSource"] := "notes"
+        if s["modelRoute"] != "local" && s["modelRoute"] != "key"
+            s["modelRoute"] := "local"
+        if s["localApi"] != "llamacpp" && s["localApi"] != "openai"
+            s["localApi"] := "llamacpp"
+        if s["keyApi"] != "openai" && s["keyApi"] != "anthropic"
+            s["keyApi"] := "openai"
+        s["aiPollMs"] := Min(200, Max(10, Integer(s["aiPollMs"])))
+        s["actionsEnabled"] := s["actionsEnabled"] ? 1 : 0
+        s["actionMaxChars"] := Min(20000, Max(200, Integer(s["actionMaxChars"])))
         s["aiMaxWords"] := Min(40, Max(3, Integer(s["aiMaxWords"])))
         s["aiDebounceMs"] := Min(5000, Max(100, Integer(s["aiDebounceMs"])))
         s["aiTimeoutMs"] := Min(30000, Max(1000, Integer(s["aiTimeoutMs"])))
