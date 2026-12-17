@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-OnError((e, m) => 1)   ; never block CI on a dialog
+OnError(OnCrash)   ; no dialog in CI, and no exit code 0 for a run that died
 ; End-to-end on a real Windows desktop: Notepad + the real engine + real injected keystrokes.
 ; Usage: AutoHotkey64.exe e2e.ahk <path-to-AutoHotkey64.exe>
 ; Results in tests\e2e-results.txt. Exit code = failures.
@@ -24,6 +24,14 @@ report := "", failed := 0
 resPath := A_ScriptDir "\e2e-results.txt"
 if FileExist(resPath)
     try FileDelete(resPath)
+; An unhandled error ends the thread, and the process then exits 0, which reads as a pass: on a
+; CI runner this script wrote one check and exited 0 because its stdout write threw. Record the
+; error where the artifact can see it and fail the step instead.
+OnCrash(e, mode) {
+    global resPath
+    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, resPath, "UTF-8")
+    ExitApp(3)
+}
 Check(name, cond, extra := "") {
     global report, failed
     line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
@@ -31,7 +39,6 @@ Check(name, cond, extra := "") {
     if !cond
         failed++
     FileAppend(line "`n", resPath, "UTF-8")
-    FileAppend(line "`n", "*", "UTF-8-RAW")
 }
 LogText() {
     static last := ""

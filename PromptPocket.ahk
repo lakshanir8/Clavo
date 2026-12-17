@@ -64,7 +64,14 @@ ReportFatal(msg) {
     if !(nogui || headless || searchQ != "")
         MsgBox(msg, "Clavo", 0x10)
 }
-OnError((e, mode) => (ReportFatal("Unhandled error: " e.Message " (" e.What " line " e.Line ")"), nogui || headless ? 1 : 0))
+OnError(OnFatal)
+OnFatal(e, mode) {
+    global nogui, headless
+    ReportFatal("Unhandled error: " e.Message " (" e.What " line " e.Line ")")
+    if (nogui || headless)
+        ExitApp(3)      ; no dialog, and no exit code 0: an automated run has to see the death
+    return 0            ; interactive: default handling, so the user gets a dialog to read
+}
 
 try {
     DirCreate(dataDir)

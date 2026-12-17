@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-OnError((e, m) => 1)   ; never block CI on a dialog
+OnError(OnCrash)   ; no dialog in CI, and no exit code 0 for a run that died
 ; Integration: real engine (plan A) + WebView2 shell popup (plan B), Notepad, injected keys.
 ; Usage: AutoHotkey64.exe tests\integration-ui.ahk <ahk.exe> <Clavo.exe>
 ; Results in tests\integration-results.txt. Exit code = failures.
@@ -16,6 +16,11 @@ logf := data "\events.log"
 FileAppend('{"logFile":"' StrReplace(logf, "\", "\\") '","clipboardRestoreMs":400}', data "\settings.json", "UTF-8")
 
 report := "", failed := 0
+; An unhandled error ends the thread and the process then exits 0, which reads as a pass.
+OnCrash(e, mode) {
+    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, A_ScriptDir "\..\tests\integration-results.txt", "UTF-8")
+    ExitApp(3)
+}
 Check(name, cond, extra := "") {
     global report, failed
     report .= (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "") "`n"

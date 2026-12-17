@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-OnError((e, m) => 1)   ; never block CI on a dialog
+OnError(OnCrash)   ; no dialog in CI, and no exit code 0 for a run that died
 ; Focus-detection e2e on a real desktop: typing/search bar -> popup (browse) or inline
 ; ghost, chosen by settings focusMode. Password and read-only fields stay excluded.
 ; Usage: AutoHotkey64.exe e2e-focus.ahk <path-to-AutoHotkey64.exe>
@@ -10,6 +10,11 @@ ahk := A_Args.Length ? A_Args[1] : A_AhkPath
 root := A_ScriptDir "\.."
 
 report := "", failed := 0
+; An unhandled error ends the thread and the process then exits 0, which reads as a pass.
+OnCrash(e, mode) {
+    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, A_ScriptDir "\e2e-focus-results.txt", "UTF-8")
+    ExitApp(3)
+}
 Check(name, cond, extra := "") {
     global report, failed
     report .= (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "") "`n"
