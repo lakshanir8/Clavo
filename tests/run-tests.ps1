@@ -44,6 +44,12 @@ if ($Results -ne "" -and (Test-Path $Results)) {
     Get-Content $Results
 }
 
+# Keep the captured output next to the results file, so the artifacts carry it even when
+# the job fails before its upload step runs.
+$dest = Split-Path -Parent (Resolve-Path $Script)
+Copy-Item $out (Join-Path $dest "$name.stdout.txt") -ErrorAction SilentlyContinue
+Copy-Item $err (Join-Path $dest "$name.stderr.txt") -ErrorAction SilentlyContinue
+
 if (-not $p.HasExited) { Write-Host "STILL RUNNING after kill"; exit 124 }
 if ($p.ExitCode -eq 124) { exit 124 }
 if ($p.ExitCode -ne 0) { Write-Host "FAILED with exit code $($p.ExitCode)"; exit $p.ExitCode }

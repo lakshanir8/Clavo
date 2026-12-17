@@ -13,3 +13,5 @@ model-perf.json
 installer/payload/
 installer/Clavo-Setup-*.exe
 unit-engine-results.txt
+*.stdout.txt
+*.stderr.txt
