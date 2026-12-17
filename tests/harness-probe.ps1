@@ -37,7 +37,7 @@ $srcLines = @($all | Where-Object { $_ -notmatch '_harness\.ahk' })
 $engineLine = @($srcLines | Where-Object { $_ -match '\\Engine\.ahk' })
 $srcNoEngine = @($srcLines | Where-Object { $_ -notmatch '\\Engine\.ahk' })
 
-Set-Content -LiteralPath $Log -Value ("harness probe of " $Script " (" $srcLines.Count " src includes) at " (Get-Date -Format o))
+Set-Content -LiteralPath $Log -Value ("harness probe of {0} ({1} src includes) at {2}" -f $Script, $srcLines.Count, (Get-Date -Format o))
 
 function Probe([string]$tag, [string[]]$lines, [string]$say) {
     $probe = Join-Path $dir "_hp-$tag.ahk"
