@@ -35,6 +35,13 @@ jobs:
           if (Test-Path tests\unit-model-results.txt) { Get-Content tests\unit-model-results.txt }
           exit $p.ExitCode
 
+      - name: Engine construction and new commands (the app's own start-up path)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\unit-engine.ahk" -Wait -PassThru -NoNewWindow
+          if (Test-Path tests\unit-engine-results.txt) { Get-Content tests\unit-engine-results.txt }
+          exit $p.ExitCode
+
       - name: Model layer protocol + latency (mock server, no model)
         shell: pwsh
         run: |

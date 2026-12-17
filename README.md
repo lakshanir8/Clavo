@@ -109,9 +109,19 @@ soft shadows, Inter/Nunito/Geist Mono stacks. Light/dark follows the system.
   keeps the user's data).
 - Proven: `tests/unit-model.ahk` 92 of 92 (routes, urls, headers, bodies, replies,
   action messages/clean/apply, DPAPI round trip, the key is not on disk in the
-  clear, settings clamps) on a Windows-API runtime; the existing `tests/unit.ahk`
-  96 of 96 still green. Protocol conformance against the mock server: the engine
-  sends prompt/n_predict/stream:false to `/completion` and is answered 200.
+  clear, settings clamps) and `tests/unit-engine.ahk` 20 of 20 (the engine built
+  the way the app builds it, then model-status, set-key, key-status, clear-key,
+  the refusals and undo through it), both on a Windows-API runtime. Protocol
+  conformance against the mock server: the engine sends prompt/n_predict/
+  stream:false to `/completion` and is answered 200.
+- First push was broken and CI caught it: every start threw "Property is
+  read-only" at Engine.ahk line 27, because `__New` assigned `this.dataDir`
+  while a `DataDir()` method existed, and a method is a read-only property in
+  AHK v2. The method is now `DataFolder()`. `tests/unit.ahk` would have caught
+  it too (it constructs the engine, and an unhandled error opens a modal
+  dialog); it was not caught before the push because that suite hung and the
+  hang was blamed on the sandbox instead of being read as a signal. The app's
+  own construction path now has its own named checks.
 - Not proven: nothing here has run on a real Windows PC or with a real model;
   the latency numbers need a Windows run (CI step added); the installer is
   written but not built or run; the action hotkeys and the selection read have

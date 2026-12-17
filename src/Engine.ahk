@@ -24,7 +24,7 @@ class Engine {
         this.focusPoll := ObjBindMethod(this, "PollFocus")
         this.ai := ""                  ; AiClient, created lazily (ghost or action request in flight)
         this.keyValue := ""            ; the user's own API key, from Secret at startup; never logged
-        this.dataDir := ""             ; set by the entry point; DataDir() falls back to settingsPath
+        this.dataDir := ""             ; set by the entry point; DataFolder() falls back to settingsPath
         this.act := ""                 ; action request in flight (Map) or ""
         this.undo := ""                ; last applied action, for UndoLast()
         this.hotkeysRegistered := []    ; action hotkeys we turned on, so a reload can turn them off
@@ -97,7 +97,7 @@ class Engine {
         this.Hide()
     }
 
-    DataDir() {
+    DataFolder() {
         if this.dataDir != ""
             return this.dataDir
         if this.settingsPath != ""
@@ -430,7 +430,7 @@ class Engine {
     ; What the model layer is set to, for a settings UI. Never includes the key.
     ModelStatus() {
         route := Model.Route(this.cfg, this.keyValue)
-        st := Secret.Status(this.DataDir())
+        st := Secret.Status(this.DataFolder())
         ev := Map("event", "model-status", "route", route["route"], "ok", route["ok"],
             "keyPresent", st["present"], "keyBytes", st["bytes"], "actions", Actions.List(), "pollMs", this.cfg["aiPollMs"])
         if route["ok"] {
@@ -444,8 +444,8 @@ class Engine {
 
     SetKey(key) {
         try {
-            n := Secret.Set(this.DataDir(), key)
-            this.keyValue := Secret.Get(this.DataDir())
+            n := Secret.Set(this.DataFolder(), key)
+            this.keyValue := Secret.Get(this.DataFolder())
             this.ai := ""
             this.Log(Map("event", "key-set", "ok", 1, "bytes", n))
         } catch as e {
@@ -454,7 +454,7 @@ class Engine {
     }
 
     ClearKey() {
-        ok := Secret.Clear(this.DataDir())
+        ok := Secret.Clear(this.DataFolder())
         this.keyValue := ""
         this.ai := ""
         this.Log(Map("event", "key-cleared", "ok", ok ? 1 : 0))
@@ -770,7 +770,7 @@ class Engine {
             case "set-key": this.SetKey(c.Has("key") ? String(c["key"]) : "")
             case "clear-key": this.ClearKey()
             case "key-status":
-                st := Secret.Status(this.DataDir())
+                st := Secret.Status(this.DataFolder())
                 this.Log(Map("event", "key-status", "present", st["present"], "bytes", st["bytes"], "store", st["store"]))
             case "model-status": this.ModelStatus()
             case "actions": this.Log(Map("event", "actions", "items", Actions.List()))
