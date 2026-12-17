@@ -92,7 +92,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/chat/completions"):
             if not isinstance(body.get("messages"), list) or not body["messages"]:
                 return self._send(400, {"error": {"message": "messages are required"}})
-            if args.require_key and not (self.headers.get("Authorization") or "").startswith("Bearer "):
+            # A model name ending in -local marks a request that legitimately carries no key:
+            # the local route sends none by design. Everything else must authenticate when
+            # --require-key is on, which is how the key route's header is proved.
+            is_local = str(body.get("model") or "").endswith("-local")
+            if args.require_key and not is_local and not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 self._note(path, body, 401)
                 return self._send(401, {"error": {"message": "missing bearer token"}})
             self._note(path, body, 200)
