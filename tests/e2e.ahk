@@ -17,11 +17,21 @@ logf := data "\events.log"
 FileAppend('{"logFile":"' StrReplace(logf, "\", "\\") '","clipboardRestoreMs":400,"theme":"dark"}', data "\settings.json", "UTF-8")
 
 report := "", failed := 0
+; Each check is written out as it runs, not only in the summary at the end: this script runs a
+; real desktop for two minutes, and a run that dies half way used to leave nothing behind, so
+; a failed CI step said only that it failed. OnError above swallows errors, which made that
+; worse: the script carried on after an exception with no record of where it happened.
+resPath := A_ScriptDir "\e2e-results.txt"
+if FileExist(resPath)
+    try FileDelete(resPath)
 Check(name, cond, extra := "") {
     global report, failed
-    report .= (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "") "`n"
+    line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
+    report .= line "`n"
     if !cond
         failed++
+    FileAppend(line "`n", resPath, "UTF-8")
+    FileAppend(line "`n", "*", "UTF-8-RAW")
 }
 LogText() {
     static last := ""
@@ -187,7 +197,7 @@ while A_TickCount - t0 < 1500 {
 Check("headless stdout has results for the LAST keystroke ('alp') within 1.5 s", ok, ok ? "after " (A_TickCount - t0) " ms" : SubStr(HeadlessOut(hout), -300))
 Check("headless: one results event per keystroke (al, alp)", StrSplit(HeadlessOut(hout), '"event":"results"').Length - 1 = 2, StrSplit(HeadlessOut(hout), '"event":"results"').Length - 1)
 try RunWait("taskkill /F /T /PID " hpid, , "Hide")
-FileAppend("failed=" failed "`n" report, A_ScriptDir "\e2e-results.txt", "UTF-8")
+FileAppend("failed=" failed "`n", resPath, "UTF-8")
 try ProcessClose("notepad.exe")
 try ProcessClose(enginePid)
 ExitApp(failed)
