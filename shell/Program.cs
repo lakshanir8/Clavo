@@ -188,6 +188,12 @@ internal sealed class PopupContext : ApplicationContext
     // menu is proven against the real engine without UI automation.
     private async Task SelfTestTray()
     {
+        try { await SelfTestTrayCore(); }
+        catch (Exception ex) { SelfTestFailed("tray", ex); }
+    }
+
+    private async Task SelfTestTrayCore()
+    {
         var t = Environment.TickCount64;
         while (!EngineReady && Environment.TickCount64 - t < 15000) await Task.Delay(100);
         Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> {
@@ -232,6 +238,10 @@ internal sealed class PopupContext : ApplicationContext
 
     private static JsonElement Arr(JsonElement n, string prop) =>
         n.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Array ? v.Clone() : JsonSerializer.SerializeToElement(Array.Empty<object>());
+
+    // The manager page sends "mgr-ready" once its script has run. The selftest waits for that
+    // signal with a cap instead of sleeping a guessed four seconds on every run.
+    internal TaskCompletionSource? MgrReady;
 
     internal void RequestNotes()
     {
@@ -461,7 +471,26 @@ internal sealed class PopupContext : ApplicationContext
     // so captured frames prove that section renders.
     internal void ManagerNavigate(string fragment) => _mgr?.NavigateTo(fragment);
 
+    // An exception inside a selftest task used to vanish: Task.Run drops it, so the run hung
+    // until the step's timeout with no line and no exit code. Both selftests go through here.
+    private void SelfTestFailed(string which, Exception ex)
+    {
+        try
+        {
+            Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> {
+                ["event"] = "selftest_error", ["selftest"] = which, ["error"] = ex.ToString() }));
+        }
+        catch { }
+        try { Environment.Exit(3); } catch { }
+    }
+
     private async Task SelfTestMgr()
+    {
+        try { await SelfTestMgrCore(); }
+        catch (Exception ex) { SelfTestFailed("mgr", ex); }
+    }
+
+    private async Task SelfTestMgrCore()
     {
         var t = Environment.TickCount64;
         while (!EngineReady && Environment.TickCount64 - t < 15000) await Task.Delay(100);
@@ -471,10 +500,14 @@ internal sealed class PopupContext : ApplicationContext
             Application.Exit();
             return;
         }
+        MgrReady = new TaskCompletionSource();
         var opened = new TaskCompletionSource();
         _form.BeginInvoke((MethodInvoker)(() => { OpenManager(); opened.SetResult(); }));
         await opened.Task;
-        await Task.Delay(4000); // let the manager page load
+        // The page reports "mgr-ready" when its script has run. Wait for that, keeping the old
+        // four seconds only as the cap for a page that never reports: as a fixed sleep it cost
+        // every run four seconds it did not need.
+        await Task.WhenAny(MgrReady.Task, Task.Delay(4000));
         // SaveNotes runs on the UI thread; wait for it to finish (it sets
         // _pendingSave) before polling for the engine's reload ack, otherwise
         // the loop below sees _pendingSave==false and exits before the save
@@ -908,7 +941,7 @@ internal sealed class ManagerForm : Form
                 if (!ev.TryGetProperty("event", out var kindEl)) return;
                 switch (kindEl.GetString())
                 {
-                    case "mgr-ready": PostNotes(); PostSettings(); break;
+                    case "mgr-ready": _ctx.MgrReady?.TrySetResult(); PostNotes(); PostSettings(); break;
                     case "mgr-save":
                         if (ev.TryGetProperty("notes", out var n)) _ctx.SaveNotes(n.Clone());
                         break;
