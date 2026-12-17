@@ -24,6 +24,10 @@ jobs:
       - name: "Engine unit tests (bounded - a hang fails in 4 minutes, not 15)"
         shell: pwsh
         run: pwsh tests\run-tests.ps1 -Script tests\unit.ahk -TimeoutSec 240 -Results tests\unit-results.txt
+      - name: Group probe (diagnostic - names the group that kills the load)
+        if: always()
+        shell: pwsh
+        run: pwsh tests\group-probe.ps1 -Script tests\unit.ahk -TimeoutSec 60 -Log tests\group-probe.log
 
       - name: Model layer unit tests (routes, actions, DPAPI key store)
         shell: pwsh
@@ -228,6 +232,11 @@ jobs:
             tests/integration-results.txt
             tests/perf-results.txt
             tests/unit-results.txt
+            tests/group-probe.log
+            tests/_probe-*.stdout.txt
+            tests/_probe-*.stderr.txt
+            tests/*.stdout.txt
+            tests/*.stderr.txt
             ${{ runner.temp }}/*.stdout.txt
             ${{ runner.temp }}/*.stderr.txt
             smoke.out.txt
