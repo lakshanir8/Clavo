@@ -28,3 +28,4 @@ tests/e2e-results.txt
 tests/e2e-focus-results.txt
 tests/e2e-ai-ghost-results.txt
 e2e-results.txt
+tests/*-results.txt

@@ -94,6 +94,10 @@ jobs:
           if (Test-Path tests\e2e-results.txt) { Get-Content tests\e2e-results.txt }
           exit $p.ExitCode
 
+      - name: "Pause late-press probe (a pause hotkey delivered late must not re-pause after the hook resumed)"
+        shell: pwsh
+        run: pwsh tests\run-tests.ps1 -Script tests\e2e-pause-late.ahk -TimeoutSec 120 -Results tests\e2e-pause-late-results.txt
+
       - name: "Focus detect e2e (typing/search bar -> popup or ghost; password/readonly skipped)"
         shell: pwsh
         run: |
