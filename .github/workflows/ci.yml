@@ -184,49 +184,125 @@ jobs:
       - name: "Tray menu selftest - pause/resume/quit reach the engine"
         shell: pwsh
         run: |
+          # A line per stage, the app's own log echoed as it lands, and a timeout that names
+          # itself and exits 3. The old shape waited 40 s, then exited 1 with nothing printed,
+          # so a hang here could not say why it hung.
+          function Stage([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
           New-Item -ItemType Directory -Force $env:TEMP\pp-tray | Out-Null
           Copy-Item sample\e2e-notes.json $env:TEMP\pp-tray\notes.json
           $log = ($env:TEMP -replace '\\','\\\\') + '\\pp-tray\\events.log'
           '{"logFile":"' + $log + '"}' | Out-File $env:TEMP\pp-tray\settings.json -Encoding utf8
           $engArgs = '"' + $PWD + '\PromptPocket.ahk --headless --data ' + $env:TEMP + '\pp-tray"'
+          Stage "launching the tray selftest"
           $p = Start-Process -FilePath "$PWD\out\Clavo.exe" -ArgumentList "--selftest-tray","--log","$env:TEMP\pp-tray\shell-events.ndjson","--engine","$PWD\ahk\AutoHotkey64.exe","--engine-args",$engArgs -PassThru
-          if (-not $p.WaitForExit(40000)) { $p.Kill(); Write-Host "TRAY SELFTEST TIMEOUT"; exit 1 }
+          $ndjson = "$env:TEMP\pp-tray\shell-events.ndjson"
+          $deadline = (Get-Date).AddSeconds(90)
+          $seen = 0
+          while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
+              Start-Sleep -Milliseconds 500
+              if (Test-Path $ndjson) {
+                  $lines = @(Get-Content $ndjson -ErrorAction SilentlyContinue)
+                  if ($lines.Count -gt $seen) {
+                      $lines[$seen..($lines.Count - 1)] | ForEach-Object { Write-Host "app: $_" }
+                      $seen = $lines.Count
+                  }
+              }
+          }
+          $timedOut = -not $p.HasExited
+          if ($timedOut) { try { $p.Kill() } catch {} ; Stage "TIMEOUT: the tray selftest did not finish in 90 s, killed" }
+          else { Stage ("the tray selftest exited with code " + $p.ExitCode) }
           Copy-Item $env:TEMP\pp-tray\events.log tray-events.log -ErrorAction SilentlyContinue
-          Copy-Item $env:TEMP\pp-tray\shell-events.ndjson tray-shell-events.ndjson -ErrorAction SilentlyContinue
-          $ev = Get-Content $env:TEMP\pp-tray\events.log -Raw
-          $sh = Get-Content $env:TEMP\pp-tray\shell-events.ndjson -Raw
-          $ok = ($ev -match '"event":"paused"') -and ($ev -match '"event":"resumed"') -and ($sh -match 'tray_selftest') -and ($sh -match '"action":"quit"')
-          if (-not $ok) { Write-Host "TRAY SELFTEST MISSING EVENTS"; exit 1 }
+          Copy-Item $ndjson tray-shell-events.ndjson -ErrorAction SilentlyContinue
+          Stage "--- shell log"
+          if (Test-Path $ndjson) { Get-Content $ndjson } else { Stage "no shell log was written" }
+          Stage "--- engine log"
+          if (Test-Path "$env:TEMP\pp-tray\events.log") { Get-Content "$env:TEMP\pp-tray\events.log" } else { Stage "no engine log was written" }
+          $ev = ""
+          $sh = ""
+          if (Test-Path "$env:TEMP\pp-tray\events.log") { $ev = Get-Content "$env:TEMP\pp-tray\events.log" -Raw }
+          if (Test-Path $ndjson) { $sh = Get-Content $ndjson -Raw }
+          $checks = [ordered]@{}
+          $checks["tray selftest reported"] = ($sh -match 'tray_selftest')
+          $checks["engine paused"] = ($ev -match '"event":"paused"')
+          $checks["engine resumed"] = ($ev -match '"event":"resumed"')
+          $checks["quit reached the shell"] = ($sh -match '"action":"quit"')
+          $failed = @()
+          foreach ($k in $checks.Keys) { if ($checks[$k]) { Write-Host "PASS $k" } else { Write-Host "FAIL $k"; $failed += $k } }
+          if ($timedOut) { Write-Host "TRAY SELFTEST FAILED: timed out before it could report"; exit 3 }
+          if ($failed.Count -gt 0) { Write-Host ("TRAY SELFTEST FAILED: " + ($failed -join ", ")); exit 3 }
           Write-Host "tray selftest ok"
 
       - name: "Manager window selftest - open, save note, settings, export/import acks"
         shell: pwsh
         run: |
+          # This step used to allow the selftest 60 s and then exit 1 with nothing printed. The
+          # selftest's own budget is 15 s waiting for the engine, 4 s for the page, then four
+          # 12 s ack waits: 67 s before it can write its summary, so a slow runner was killed
+          # while it was still working and the step could not say where. Now: a line per stage,
+          # the app's own log echoed as it lands, and a timeout that names itself and exits 3.
+          function Stage([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
           New-Item -ItemType Directory -Force $env:TEMP\pp-mgr | Out-Null
           Copy-Item sample\e2e-notes.json $env:TEMP\pp-mgr\notes.json
           $log = ($env:TEMP -replace '\\','\\\\') + '\\pp-mgr\\events.log'
           '{"logFile":"' + $log + '"}' | Out-File $env:TEMP\pp-mgr\settings.json -Encoding utf8
           $engArgs = '"' + $PWD + '\PromptPocket.ahk --headless --data ' + $env:TEMP + '\pp-mgr"'
+          Stage "launching the manager selftest"
           $p = Start-Process -FilePath "$PWD\out\Clavo.exe" -ArgumentList "--selftest-mgr","--log","$env:TEMP\pp-mgr\shell-events.ndjson","--engine","$PWD\ahk\AutoHotkey64.exe","--engine-args",$engArgs -PassThru
+          $ndjson = "$env:TEMP\pp-mgr\shell-events.ndjson"
+          $deadline = (Get-Date).AddSeconds(150)
+          $seen = 0
+          $shot = 0
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          for ($i = 0; $i -lt 24; $i++) {
-            Start-Sleep -Milliseconds 500
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
-            $bmp.Save("mgr_$($i.ToString('D2')).png")
-            $g.Dispose(); $bmp.Dispose()
-            if ($p.HasExited) { break }
+          while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
+              Start-Sleep -Milliseconds 500
+              if (Test-Path $ndjson) {
+                  $lines = @(Get-Content $ndjson -ErrorAction SilentlyContinue)
+                  if ($lines.Count -gt $seen) {
+                      $lines[$seen..($lines.Count - 1)] | ForEach-Object { Write-Host "app: $_" }
+                      $seen = $lines.Count
+                  }
+              }
+              if ($shot -lt 24) {
+                  try {
+                      $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+                      $g = [System.Drawing.Graphics]::FromImage($bmp)
+                      $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+                      $bmp.Save("mgr_$($shot.ToString('D2')).png")
+                      $g.Dispose()
+                      $bmp.Dispose()
+                  } catch { }
+                  $shot++
+              }
           }
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); Write-Host "MGR SELFTEST TIMEOUT"; exit 1 }
+          $timedOut = -not $p.HasExited
+          if ($timedOut) { try { $p.Kill() } catch {} ; Stage "TIMEOUT: the manager selftest did not finish in 150 s, killed" }
+          else { Stage ("the manager selftest exited with code " + $p.ExitCode) }
           Copy-Item $env:TEMP\pp-mgr\events.log mgr-events.log -ErrorAction SilentlyContinue
-          Copy-Item $env:TEMP\pp-mgr\shell-events.ndjson mgr-shell-events.ndjson -ErrorAction SilentlyContinue
-          $ev = Get-Content $env:TEMP\pp-mgr\events.log -Raw
-          $sh = Get-Content $env:TEMP\pp-mgr\shell-events.ndjson -Raw
-          $ok = ($sh -match '"event":"mgr_selftest"') -and ($sh -match '"saved":true') -and ($sh -match '"settings":true') -and ($sh -match '"export":true') -and ($sh -match '"import":true') -and ($ev -match '"event":"reloaded"')
-          if (-not $ok) { Write-Host "MGR SELFTEST FAILED"; exit 1 }
+          Copy-Item $ndjson mgr-shell-events.ndjson -ErrorAction SilentlyContinue
+          Stage "--- shell log"
+          if (Test-Path $ndjson) { Get-Content $ndjson } else { Stage "no shell log was written" }
+          Stage "--- engine log"
+          if (Test-Path "$env:TEMP\pp-mgr\events.log") { Get-Content "$env:TEMP\pp-mgr\events.log" } else { Stage "no engine log was written" }
+          Stage "--- data dir"
+          Get-ChildItem $env:TEMP\pp-mgr | Format-Table Name,Length
+          if (Test-Path "$env:TEMP\pp-mgr\engine-error.log") { Stage "engine-error.log:"; Get-Content "$env:TEMP\pp-mgr\engine-error.log" }
+          $ev = ""
+          $sh = ""
+          if (Test-Path "$env:TEMP\pp-mgr\events.log") { $ev = Get-Content "$env:TEMP\pp-mgr\events.log" -Raw }
+          if (Test-Path $ndjson) { $sh = Get-Content $ndjson -Raw }
+          $checks = [ordered]@{}
+          $checks["selftest reported a verdict"] = ($sh -match '"event":"mgr_selftest"')
+          $checks["note saved"] = ($sh -match '"saved":true')
+          $checks["settings saved"] = ($sh -match '"settings":true')
+          $checks["export acked"] = ($sh -match '"export":true')
+          $checks["import acked"] = ($sh -match '"import":true')
+          $checks["engine reloaded"] = ($ev -match '"event":"reloaded"')
+          $failed = @()
+          foreach ($k in $checks.Keys) { if ($checks[$k]) { Write-Host "PASS $k" } else { Write-Host "FAIL $k"; $failed += $k } }
+          if ($timedOut) { Write-Host "MGR SELFTEST FAILED: timed out before it could report"; exit 3 }
+          if ($failed.Count -gt 0) { Write-Host ("MGR SELFTEST FAILED: " + ($failed -join ", ")); exit 3 }
           Write-Host "manager selftest ok"
 
       - uses: actions/upload-artifact@v4
