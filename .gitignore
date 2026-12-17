@@ -15,3 +15,7 @@ installer/Clavo-Setup-*.exe
 unit-engine-results.txt
 *.stdout.txt
 *.stderr.txt
+_probe-*.ahk
+_probe-*.stdout.txt
+_probe-*.stderr.txt
+group-probe.log
