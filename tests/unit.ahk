@@ -11,23 +11,13 @@
 #Include ..\src\Presenter.ahk
 #Include ..\src\Engine.ahk
 #Include ..\src\AiGhost.ahk
+#Include ..\src\Model.ahk
+#Include ..\src\Actions.ahk
+#Include ..\src\Secret.ahk
+#Include _harness.ahk
 ; Unit tests for the pure logic. Writes results to tests\unit-results.txt, exit code = failures.
 
-passed := 0, failed := 0, report := ""
-Check(name, cond) {
-    global passed, failed, report
-    if cond {
-        passed++, report .= "PASS " name "`n"
-    } else {
-        failed++, report .= "FAIL " name "`n"
-    }
-}
-Throws(fn) {
-    try fn()
-    catch
-        return true
-    return false
-}
+Harness(A_ScriptDir "\unit-results.txt")
 
 ; --- JSON
 d := Json.Parse('{"a":[1,2.5,"x\n\u00e9"],"b":{"c":true,"d":null}}')
@@ -276,5 +266,4 @@ try DirDelete(dir, 1)
 try DirDelete(dirM, 1)
 try DirDelete(dirB, 1)
 try DirDelete(dirD, 1)
-FileAppend("passed=" passed " failed=" failed "`n" report, A_ScriptDir "\unit-results.txt", "UTF-8")
-ExitApp(failed)
+Done()

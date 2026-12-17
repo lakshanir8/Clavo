@@ -6,28 +6,10 @@
 #Include ..\src\Model.ahk
 #Include ..\src\Actions.ahk
 #Include ..\src\Secret.ahk
+#Include _harness.ahk
 ; Unit tests for the model layer (two routes), the in-place actions and the key store.
-; Writes tests\unit-model-results.txt, exit code = failures. Runs without a model: nothing
-; here opens a socket.
-
-OnError((e, m) => (FileAppend("CRASH after '" lastCheck "': " e.Message " | " e.What " | line " e.Line "`n" e.Stack "`n", A_ScriptDir "\unit-model-results.txt", "UTF-8"), ExitApp(3)))
-
-passed := 0, failed := 0, report := "", lastCheck := "(start)"
-Check(name, cond) {
-    global passed, failed, report, lastCheck
-    lastCheck := name
-    if cond {
-        passed++, report .= "PASS " name "`n"
-    } else {
-        failed++, report .= "FAIL " name "`n"
-    }
-}
-Throws(fn) {
-    try fn()
-    catch
-        return true
-    return false
-}
+; Writes tests\unit-model-results.txt, exit code = failures. Nothing here opens a socket.
+Harness(A_ScriptDir "\unit-model-results.txt")
 
 cfg := Settings.Defaults()
 
@@ -229,6 +211,4 @@ Check("actions can be switched off", cfgS["actionsEnabled"] = 0)
 Check("a string setting survives", cfgS["keyModel"] = "m")
 try DirDelete(dirS, 1)
 
-report .= "passed=" passed " failed=" failed "`n"
-FileAppend(report, A_ScriptDir "\unit-model-results.txt", "UTF-8")
-ExitApp(failed)
+Done()

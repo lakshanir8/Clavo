@@ -21,40 +21,32 @@ jobs:
           Invoke-WebRequest https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.19/AutoHotkey_2.0.19.zip -OutFile ahk.zip
           Expand-Archive -Force ahk.zip -DestinationPath ahk
 
-      - name: Engine unit tests
+      - name: Engine unit tests (bounded: a hang fails in 4 minutes, not 15)
         shell: pwsh
-        run: |
-          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\unit.ahk" -Wait -PassThru -NoNewWindow
-          if (Test-Path tests\unit-results.txt) { Get-Content tests\unit-results.txt }
-          exit $p.ExitCode
+        run: pwsh tests\run-tests.ps1 -Script tests\unit.ahk -TimeoutSec 240 -Results tests\unit-results.txt
 
       - name: Model layer unit tests (routes, actions, DPAPI key store)
         shell: pwsh
-        run: |
-          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\unit-model.ahk" -Wait -PassThru -NoNewWindow
-          if (Test-Path tests\unit-model-results.txt) { Get-Content tests\unit-model-results.txt }
-          exit $p.ExitCode
+        run: pwsh tests\run-tests.ps1 -Script tests\unit-model.ahk -TimeoutSec 240 -Results tests\unit-model-results.txt
 
       - name: Engine construction and new commands (the app's own start-up path)
         shell: pwsh
-        run: |
-          $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\unit-engine.ahk" -Wait -PassThru -NoNewWindow
-          if (Test-Path tests\unit-engine-results.txt) { Get-Content tests\unit-engine-results.txt }
-          exit $p.ExitCode
+        run: pwsh tests\run-tests.ps1 -Script tests\unit-engine.ahk -TimeoutSec 180 -Results tests\unit-engine-results.txt
 
       - name: Model layer protocol + latency (mock server, no model)
         shell: pwsh
         run: |
           $srv = Start-Process python -ArgumentList "bench/mock-model-server.py","--port","8099","--delay-ms","40","--require-key","--log","mock.log" -PassThru
           Start-Sleep 2
+          $code = 1
           try {
-            $p = Start-Process -FilePath "$PWD\ahk\AutoHotkey64.exe" -ArgumentList "/ErrorStdOut","tests\perf-model.ahk","http://127.0.0.1:8099","5","tests\model-perf.json" -Wait -PassThru -NoNewWindow
+            pwsh tests\run-tests.ps1 -Script tests\perf-model.ahk -TimeoutSec 300 -Results tests\model-perf.txt -Ahk "$PWD\ahk\AutoHotkey64.exe"
+            $code = $LASTEXITCODE
           } finally {
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
           }
-          if (Test-Path tests\model-perf.txt) { Get-Content tests\model-perf.txt }
           Get-Content mock.log -ErrorAction SilentlyContinue | Select-Object -First 3
-          exit $p.ExitCode
+          exit $code
 
       - name: Speed check (10,000 notes)
         shell: pwsh

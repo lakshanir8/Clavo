@@ -14,25 +14,13 @@
 #Include ..\src\Actions.ahk
 #Include ..\src\Secret.ahk
 #Include ..\src\Engine.ahk
+#Include _harness.ahk
 ; Builds the engine exactly the way the app does (PromptPocket.ahk), then exercises the
-; new commands through it. The unit suites that construct the engine by hand missed a real
-; crash on startup: Engine.__New assigned this.dataDir while a DataDir() method existed,
-; and a method is a read-only property in AHK v2, so every start threw "Property is
-; read-only". Nothing here touches the desktop or the network.
-; Writes tests\unit-engine-results.txt, exit code = failures.
-
-OnError((e, m) => (FileAppend("CRASH after '" lastCheck "': " e.Message " | " e.What " | line " e.Line "`n" e.Stack "`n", A_ScriptDir "\unit-engine-results.txt", "UTF-8"), ExitApp(3)))
-
-passed := 0, failed := 0, report := "", lastCheck := "(start)"
-Check(name, cond) {
-    global passed, failed, report, lastCheck
-    lastCheck := name
-    if cond {
-        passed++, report .= "PASS " name "`n"
-    } else {
-        failed++, report .= "FAIL " name "`n"
-    }
-}
+; new commands through it. The suites that build the engine by hand missed two real
+; start-up faults: this.dataDir assigned while a DataDir() method existed (a method is a
+; read-only property), and Engine.ahk included without the classes it names.
+; Writes tests\unit-engine-results.txt, exit code = failures. No desktop, no network.
+Harness(A_ScriptDir "\unit-engine-results.txt")
 
 dir := A_Temp "\pp-eng-" A_TickCount
 DirCreate(dir)
@@ -104,6 +92,4 @@ Check("DataFolder falls back to settingsPath when unset", Engine(nstore, cfg, He
 
 nstore.Close()
 try DirDelete(dir, 1)
-report .= "passed=" passed " failed=" failed "`n"
-FileAppend(report, A_ScriptDir "\unit-engine-results.txt", "UTF-8")
-ExitApp(failed)
+Done()
