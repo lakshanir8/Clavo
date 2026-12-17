@@ -221,11 +221,15 @@ jobs:
         if: always()
         with:
           name: integration
+          if-no-files-found: warn
           path: |
             int_*.png
+            tests/*-results.txt
             tests/integration-results.txt
             tests/perf-results.txt
             tests/unit-results.txt
+            ${{ runner.temp }}/*.stdout.txt
+            ${{ runner.temp }}/*.stderr.txt
             smoke.out.txt
             smoke.err.txt
             e2e.mp4
