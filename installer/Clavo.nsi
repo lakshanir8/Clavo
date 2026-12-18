@@ -2,7 +2,11 @@
 ; Built by installer\build.ps1, which publishes the shell and assembles payload\ first.
 Unicode true
 !define APPNAME "Clavo"
+; build.ps1 passes /DVERSION, so this is only the default for a direct run: defining it twice
+; aborts makensis with "VERSION already defined".
+!ifndef VERSION
 !define VERSION "0.2.0"
+!endif
 !define PUBLISHER "Lakshan"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Clavo"
 
