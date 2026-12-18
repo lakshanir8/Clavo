@@ -35,6 +35,8 @@ class Engine {
         this.aiReqQ := ""              ; typed buffer the in-flight request was made for
         this.aiDebounce := ObjBindMethod(this, "AiFire")
         this.msaaFaulted := Map()      ; exe -> 1, so a broken app is named once, not per tick
+        this.followFn := ObjBindMethod(this, "FollowCaret")
+        this.followTimerOn := false    ; the caret-follow timer that runs while the popup is up
     }
 
     ; AI ghost mode: ghost focus mode fed by a local model instead of notes.
@@ -594,6 +596,14 @@ class Engine {
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"]))
         this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
         SetTimer(this.repos, -50)
+        ; The reposition above only covers a caret that moves within 50 ms of the keystroke. A caret
+        ; the app moves later - an arrow key inside a multi-line field, a re-wrap, an autocomplete -
+        ; used to leave the popup where it was, so it follows the caret on its own timer while it is
+        ; up, and the timer stops in Hide().
+        if !this.followTimerOn {
+            SetTimer(this.followFn, Engine.FollowMs)
+            this.followTimerOn := true
+        }
         ev := Map("event", "show", "query", q, "selected", this.sel, "top", this.items[1]["id"], "count", this.items.Length,
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"])
         if q = ""
@@ -612,15 +622,36 @@ class Engine {
 
     ; The target app moves its caret a few ms AFTER the key arrives, so the first read is stale.
     ; Re-read shortly afterwards and move the popup (and tell the UI) if the caret moved.
-    Reposition() {
+    ; While the popup is visible: follow the caret on its own timer, independent of any show.
+    ; 150 ms keeps the popup within a glance of the caret - a lag people notice is nearer 200 ms -
+    ; and costs about seven reads a second of GetGUIThreadInfo, with a redraw only when the caret
+    ; actually moved. Stops when the popup hides.
+    static FollowMs := 150
+    FollowCaret() {
+        if !this.visible {
+            SetTimer(this.followFn, 0)
+            this.followTimerOn := false
+            return
+        }
+        this.Reposition(true)
+    }
+
+    Reposition(guarded := false) {
         if !this.visible || this.items.Length = 0
             return
         pos := Win.CaretPos()
+        ; A read that found no caret ("none"), or that fell back to the focused control's corner
+        ; ("focus"), is not a caret position: keep the popup where it is rather than move it
+        ; somewhere wrong. The follow timer insists on this; the 50 ms reposition after a show
+        ; keeps its old behaviour so a show is never left without a position.
+        if guarded && pos["src"] != "gti" && pos["src"] != "caretgetpos"
+            return
         if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"]
             return
         this.lastPos := pos
         this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
-        ev := Map("event", "caret", "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"])
+        ev := Map("event", "caret", "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"],
+            "from", guarded ? "follow" : "show")
         if this.ui.HasOwnProp("rect") && IsObject(this.ui.rect) {
             r := this.ui.rect
             ev["popX"] := r["x"], ev["popY"] := r["y"]
@@ -635,6 +666,10 @@ class Engine {
         if !this.visible
             return
         this.visible := false
+        if this.followTimerOn {
+            SetTimer(this.followFn, 0)
+            this.followTimerOn := false
+        }
         this.items := []
         this.sel := 1
         this.Log(Map("event", "hide-intent"))      ; same reason as show-intent

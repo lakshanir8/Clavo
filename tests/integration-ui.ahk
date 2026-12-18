@@ -55,6 +55,14 @@ WaitLog(needle, ms := 4000) {
     }
     return false
 }
+LastInt(s, key) {
+    out := "", pos := 1
+    while RegExMatch(s, '"' key '":(-?\d+)', &m, pos) {
+        out := m[1]
+        pos := m.Pos + m.Len
+    }
+    return out
+}
 NumField(line, key) {
     ; the leading quote keeps "x" from matching inside "caret_x"
     if RegExMatch(line, '"' key '":(-?\d+)', &m)
@@ -98,6 +106,52 @@ Check("second results", WaitLog('Alpha', 6000))
 Sleep(3500)
 Send("{Esc}")
 Check("esc hides popup", WaitLog('"event":"hide"', 4000))
+
+; 4. the popup follows the caret when it moves long after the show.
+; The engine hides on most keys, but a caret can move with no keystroke of ours: the app can move
+; it itself. ControlSend posts the key straight to the control so the engine's hotkeys never see
+; it, and the window move is the fallback that moves the caret's screen position the same way.
+; Either way the test decides when the caret moves, waits for the follow, then checks where the
+; popup ended up - no race on a 50 ms window.
+Send("^a{Delete}")
+Sleep(400)
+Send("first line{Enter}depl")
+Check("popup shows before the caret move", WaitLog('"event":"show"', 8000))
+Sleep(1200)                        ; well past the reposition that follows a show
+beforeY := LastInt(LogText(), "caretY")
+slFrom := FileExist(shellLog) ? StrLen(FileRead(shellLog, "UTF-8")) : 0
+driver := "ControlSend"
+try ControlSend("{Down}", "ahk_exe notepad.exe", "RichEditD2DPT1")
+catch {
+    try ControlSend("{Down}", "ahk_exe notepad.exe", "Edit1")
+    catch {
+        driver := "window move"
+        WinMove(60, 140, 720, 420, "ahk_exe notepad.exe")
+    }
+}
+movedLine := ""
+t := A_TickCount
+while A_TickCount - t < 5000 {
+    if FileExist(shellLog) {
+        sl2 := FileRead(shellLog, "UTF-8")
+        if StrLen(sl2) > slFrom {
+            for line in StrSplit(SubStr(sl2, slFrom + 1), "`n")
+                if InStr(line, '"event":"moved"')
+                    movedLine := line
+        }
+    }
+    if movedLine != ""
+        break
+    Sleep(100)
+}
+Check("the popup followed a caret move made after the show", movedLine != "", "driver: " driver)
+newY := NumField(movedLine, "caret_y")
+Check("the followed popup sits at the new caret",
+    movedLine != "" && NumField(movedLine, "x") = NumField(movedLine, "caret_x")
+        && NumField(movedLine, "y") = NumField(movedLine, "caret_y") && newY != beforeY,
+    "driver: " driver ", caret y " beforeY " -> " newY)
+Send("{Esc}")
+Sleep(300)
 
 ; The engine flushes stdout in bursts, so results can land well after typing.
 ; By end of session the placement must have happened; check the final log.
