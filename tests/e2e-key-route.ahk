@@ -62,11 +62,12 @@ WaitLog(needle, ms := 8000, from := 0) {
     }
     return false
 }
-; What the journal said after a point, for a failure that has to name itself.
-Since(from) {
-    s := StrReplace(SubStr(LogText(), from + 1), "`n", " | ")
-    return SubStr(s, 1, 240)
-}
+; What the journal said after a point, whole. Assertions search this and nothing shorter: a
+; message further down the slice is silently outside a capped one, which is how three checks
+; failed a run while the journal held exactly the text they looked for.
+LogSince(from) => SubStr(LogText(), from + 1)
+; The same, flattened and short, for a failure bracket only. Never assert on this.
+Since(from) => SubStr(StrReplace(LogSince(from), "`n", " | "), 1, 240)
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -134,8 +135,8 @@ from := StrLen(LogText())
 Send("^!r")
 okA := WaitLog('"event":"action","', 25000, from)
 Check("A: the action completed over the key route", okA, okA ? "" : Since(from))
-jl := Since(from)
-Check("A: the journal says the key route asked", InStr(jl, '"route":"key"') && InStr(jl, '"api":"openai"'), jl)
+jl := LogSince(from)
+Check("A: the journal says the key route asked", InStr(jl, '"route":"key"') && InStr(jl, '"api":"openai"'), Since(from))
 ms := Field("modelMs")
 Check("A: the model leg is timed", ms != "", "modelMs " ms)
 Sleep(600)
@@ -152,8 +153,8 @@ from := StrLen(LogText())
 Send("^!r")
 okB := WaitLog('"event":"action-error"', 25000, from)
 Check("B: a wrong key is reported, not swallowed", okB, okB ? "" : Since(from))
-Check("B: the message carries the http status", InStr(Since(from), "http 401"), Since(from))
-Check("B: the provider's own words are kept", InStr(Since(from), "invalid api key"), Since(from))
+Check("B: the message carries the http status", InStr(LogSince(from), "http 401"), Since(from))
+Check("B: the provider's own words are kept", InStr(LogSince(from), "invalid api key"), Since(from))
 Sleep(600)
 Check("B: nothing was pasted over the text", NotepadText() = original, NotepadText())
 Check("B: the wrong key is not in the journal", !InStr(LogText(), key "-wrong"))
@@ -167,7 +168,7 @@ from := StrLen(LogText())
 Send("^!r")
 okC := WaitLog('"event":"action-error"', 25000, from)
 Check("C: a dead endpoint is reported", okC, okC ? "" : Since(from))
-Check("C: the message is a sentence, not a hex code", InStr(Since(from), "nothing is listening on that address"), Since(from))
+Check("C: the message is a sentence, not a hex code", InStr(LogSince(from), "nothing is listening on that address"), Since(from))
 Sleep(600)
 Check("C: nothing was pasted over the text", NotepadText() = original, NotepadText())
 Kill(eng["pid"])
