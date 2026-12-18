@@ -4,6 +4,14 @@ on:
   push:
   workflow_dispatch:
 
+# One run per branch: a push that supersedes another cancels the older run instead of paying for
+# both. The group carries the workflow name as well as the ref, so a run on one branch can never
+# cancel a run on another branch, and it cannot reach the other workflows either (ai-model-ab and
+# demo-video have their own names, and their own groups if they ever want this).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
