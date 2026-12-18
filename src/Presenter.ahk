@@ -45,7 +45,17 @@ class NativePresenter {
         return StrLen(s) > n ? SubStr(s, 1, n - 1) "…" : s
     }
 
+    ; Each stage of a render is announced before it runs, but only when a logger is attached
+    ; (CLAVO_TRACE_PRESENTER=1, see PromptPocket.ahk). A presenter call that never returns takes the
+    ; whole single-threaded engine with it - no timers, no journal - so the last stage announced is
+    ; the only thing that can say where it stopped.
+    Step(name) {
+        if this.HasOwnProp("logger") && this.logger
+            try this.logger.Call(name)
+    }
+
     Render(items, selected, x, y) {
+        this.Step("render")
         if this.ghost != "" {
             if this.shown {
                 this.g.Hide()
@@ -63,6 +73,7 @@ class NativePresenter {
             this.gg.Hide()
             this.gshown := false
         }
+        this.Step("rows")
         for i, r in this.rows {
             if i > items.Length {
                 r[1].Visible := false, r[2].Visible := false
@@ -82,12 +93,15 @@ class NativePresenter {
             r[1].Redraw(), r[2].Redraw()
         }
         h := items.Length * 44
+        this.Step("monitor")
         MonitorGetWorkArea(MonitorGetPrimary(), &l, &t, &rt, &b)
         px := Min(Max(x, l), rt - this.w - 8)
         py := y + 6
         if py + h > b
             py := Max(t, y - h - 30)
+        this.Step("show")
         this.g.Show("NoActivate x" px " y" py " w" this.w " h" h)
+        this.Step("shown")
         this.shown := true
         this.rect := Map("x", px, "y", py, "w", this.w, "h", h)
     }

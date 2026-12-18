@@ -118,6 +118,11 @@ if searchQ != "" {
 
 presenter := headless ? HeadlessPresenter((ev) => Engine.Stdout(Json.Stringify(ev, "", ""))) : NativePresenter(cfg)
 eng := Engine(nstore, cfg, presenter)
+; A presenter that cannot finish takes the whole engine with it, so its stages can be traced: the
+; last stage announced is where it stopped. Off unless asked for, because it is several lines per
+; render.
+if !headless && EnvGet("CLAVO_TRACE_PRESENTER") != ""
+    presenter.logger := (m) => eng.Log(Map("event", "presenter-trace", "step", m))
 eng.settingsPath := dataDir "\settings.json"
 eng.dataDir := dataDir
 eng.keyValue := Secret.Get(dataDir)     ; DPAPI; "" when the key route is not in use

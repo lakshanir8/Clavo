@@ -61,7 +61,7 @@ Check("a hide inside a show does not kill the engine", true)
 Check("the show still journalled its intent and its show line",
     InStr(FileRead(logPath, "UTF-8"), '"event":"show-intent","query":"depl"') && InStr(FileRead(logPath, "UTF-8"), '"event":"show","query":"depl"'))
 Check("the hide that landed mid-show is applied after it", !enHide.visible && enHide.items.Length = 0)
-Check("the hide is journalled once, not dropped", InStr(FileRead(logPath, "UTF-8"), '"event":"hide"'))
+Check("the hide is journalled once, not dropped", InStr(FileRead(logPath, "UTF-8"), '"event":"hide",'))
 
 ; --- model-status through the engine -------------------------------------------
 en.Command('{"cmd":"model-status"}')
@@ -165,6 +165,10 @@ try enT.Show("de")
 ev := FileRead(dir "\throw.log", "UTF-8")
 Check("a show is journalled before the presenter runs", InStr(ev, '"event":"show-intent"'))
 Check("the journalled show carries the query and the top match", InStr(ev, '"query":"de"') && InStr(ev, '"top":"deploy"'))
+; A presenter that throws must not cost the engine its journal: the failure is recorded, and the
+; show line is still written after it.
+Check("a presenter that throws is recorded, not swallowed", InStr(ev, '"event":"presenter-error"') && InStr(ev, '"where":"show"'))
+Check("the show line is written even when the presenter threw", InStr(ev, '"event":"show","query":"de"'))
 
 ; --- the crash that CI caught, pinned -----------------------------------------
 Check("__New leaves dataDir assignable and empty", en.dataDir = dir)

@@ -648,7 +648,16 @@ class Engine {
         ; decision to show is recorded before anything that can block.
         this.Log(Map("event", "show-intent", "query", q, "top", items[1]["id"], "count", items.Length,
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"]))
-        this.ui.Render(items, sel, pos["x"], pos["y"])
+        ; A presenter call that never returns hangs the engine with it - no timers, no journal, no
+        ; refusal, nothing. It cannot be interrupted, but it can be measured and its failure can be
+        ; recorded instead of killing the run silently.
+        tRender := A_TickCount
+        try this.ui.Render(items, sel, pos["x"], pos["y"])
+        catch as e
+            this.Log(Map("event", "presenter-error", "where", "show", "message", e.Message))
+        rms := A_TickCount - tRender
+        if rms > 250
+            this.Log(Map("event", "presenter-slow", "where", "show", "ms", rms))
         SetTimer(this.repos, -50)
         ; The reposition above only covers a caret that moves within 50 ms of the keystroke. A caret
         ; the app moves later - an arrow key inside a multi-line field, a re-wrap, an autocomplete -
@@ -704,7 +713,12 @@ class Engine {
         if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"]
             return
         this.lastPos := pos
-        this.ui.Render(items, sel, pos["x"], pos["y"])
+        tRender := A_TickCount
+        try this.ui.Render(items, sel, pos["x"], pos["y"])
+        catch as e
+            this.Log(Map("event", "presenter-error", "where", "caret", "message", e.Message))
+        if A_TickCount - tRender > 250
+            this.Log(Map("event", "presenter-slow", "where", "caret", "ms", A_TickCount - tRender))
         ev := Map("event", "caret", "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"],
             "from", guarded ? "follow" : "show")
         if this.ui.HasOwnProp("rect") && IsObject(this.ui.rect) {
@@ -733,7 +747,7 @@ class Engine {
         this.sel := 1
         this.Log(Map("event", "hide-intent"))      ; same reason as show-intent
         this.ui.Hide()
-        this.Log(Map("event", "hide"))
+        this.Log(Map("event", "hide", "visible", 0))
     }
 
     Move(d) {
@@ -745,7 +759,12 @@ class Engine {
         sel := this.sel
         pos := Win.CaretPos()
         this.SyncGhost()
-        this.ui.Render(items, sel, pos["x"], pos["y"])
+        tRender := A_TickCount
+        try this.ui.Render(items, sel, pos["x"], pos["y"])
+        catch as e
+            this.Log(Map("event", "presenter-error", "where", "select", "message", e.Message))
+        if A_TickCount - tRender > 250
+            this.Log(Map("event", "presenter-slow", "where", "select", "ms", A_TickCount - tRender))
         ; The render can run a callback that hides the popup; the selection was taken above, so the
         ; line below describes what was drawn rather than whatever is there now.
         this.Log(Map("event", "select", "selected", sel, "id", sel <= items.Length ? items[sel]["id"] : ""))

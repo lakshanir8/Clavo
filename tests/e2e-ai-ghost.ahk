@@ -100,7 +100,7 @@ Diag(tag) {
     return tag ": engine " alive (err != "" ? "; engine-error.log: " StrReplace(err, "`n", " | ") : "")
 }
 WinActivate("ahk_exe notepad.exe")
-Check("A: text field focus detected", WaitLog('"event":"focus"'))
+Check("A: text field focus detected", WaitLog('"event":"focus",'))
 Check("A: field context captured", WaitLog('"event":"ai-context"'))
 Send("The meeting has been moved to")
 t0 := A_TickCount

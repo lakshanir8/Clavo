@@ -87,7 +87,7 @@ WinMove(60, 60, 720, 420, "ahk_exe notepad.exe")
 Sleep(600)
 
 Send("depl")
-Check("engine shows results", WaitLog('"event":"show"', 8000))
+Check("engine shows results", WaitLog('"event":"show",', 8000))
 t0 := A_TickCount
 while A_TickCount - t0 < 8000 && !(FileExist(shellLog) && InStr(FileRead(shellLog, "UTF-8"), '"event":"size"'))
     Sleep(100)
@@ -105,7 +105,7 @@ Send("alp")                       ; second popup for the capture, then dismiss
 Check("second results", WaitLog('Alpha', 6000))
 Sleep(3500)
 Send("{Esc}")
-Check("esc hides popup", WaitLog('"event":"hide"', 4000))
+Check("esc hides popup", WaitLog('"event":"hide",', 4000))
 
 ; 4. the popup follows the caret when the app moves it after the show.
 ; Notepad on Windows 11 does not expose an addressable edit control: on the runner ControlSend
@@ -123,7 +123,7 @@ WinActivate("clavo-caret-move")
 Sleep(400)
 g["Edit1"].Focus()
 Sleep(900)
-Check("popup shows for the test field", WaitLog('"event":"show"', 8000))
+Check("popup shows for the test field", WaitLog('"event":"show",', 8000))
 Sleep(1200)                        ; well past the reposition that follows a show
 beforeY := LastInt(LogText(), "caretY")
 slFrom := FileExist(shellLog) ? StrLen(FileRead(shellLog, "UTF-8")) : 0

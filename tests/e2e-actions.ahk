@@ -111,7 +111,7 @@ Sleep(200)
 from := StrLen(LogText())
 ModsUp()
 Send("^!r")
-answered := WaitLog('"event":"action"', 20000, from)
+answered := WaitLog('"event":"action","', 20000, from)
 Check("the hotkey is answered", answered)
 ; When nothing happened, say which of the three it was: never registered, registered and never
 ; delivered, or delivered and refused before journalling. A test that fails without naming which

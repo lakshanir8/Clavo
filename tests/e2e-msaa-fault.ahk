@@ -134,7 +134,7 @@ WinActivate("ahk_exe notepad.exe")
 Sleep(1200)
 Send("{Esc}")
 Send("hello")
-Check("a normal text field is still detected", WaitLog('"event":"focus"', 8000, from))
+Check("a normal text field is still detected", WaitLog('"event":"focus",', 8000, from))
 Check("the engine did not die in the end", ProcessExist(enginePid) != 0 && !FileExist(data "\engine-error.log"))
 
 try ProcessClose(enginePid)

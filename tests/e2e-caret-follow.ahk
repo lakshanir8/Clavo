@@ -53,6 +53,15 @@ WaitLog(needle, ms := 8000, from := 0) {
     }
     return false
 }
+; The last render stage the presenter announced, so a run that stops inside the presenter says where
+; instead of just going quiet.
+LastStage() {
+    out := ""
+    for line in StrSplit(LogText(), "`n")
+        if InStr(line, '"event":"presenter-trace"')
+            out := line
+    return out = "" ? "no presenter-trace line" : out
+}
 LastInt(s, key) {
     out := "", pos := 1
     while RegExMatch(s, '"' key '":(-?\d+)', &m, pos) {
@@ -62,6 +71,10 @@ LastInt(s, key) {
     return out
 }
 
+; The presenter's stages are traced into the journal: a presenter call that never returns takes the
+; whole engine with it, and then the last stage announced is the only thing that says where it
+; stopped.
+EnvSet("CLAVO_TRACE_PRESENTER", "1")
 Run(Format('"{1}" "{2}\PromptPocket.ahk" --data "{3}" --nogui', ahk, root, data), , , &enginePid)
 Check("engine starts", WaitLog('"event":"ready"', 12000))
 
@@ -73,7 +86,11 @@ WinActivate("clavo-caret-follow")
 Sleep(400)
 g["Edit1"].Focus()
 Sleep(900)
-Check("popup shows for the test field", WaitLog('"event":"show"', 8000))
+Check("popup shows for the test field", WaitLog('"event":"show",', 8000), "last presenter stage: " LastStage())
+; A presenter call that never returns takes the engine's timers and journal with it, so the render
+; must be shown to have finished, not assumed from the show line.
+Check("the presenter finished the render", WaitLog('"event":"presenter-trace","step":"shown"', 3000),
+    "last presenter stage: " LastStage())
 Sleep(1200)                        ; well past the reposition that follows a show
 showY := LastInt(LogText(), "caretY")
 selBefore := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF     ; EM_GETSEL: start
