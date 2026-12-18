@@ -40,6 +40,9 @@ Section "Clavo (required)" SecCore
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
 
+  ; The folder is created explicitly: a silent install has no UI to fall back on, and a shortcut
+  ; into a folder that does not exist is the failure mode that leaves no message behind.
+  CreateDirectory "$SMPROGRAMS\Clavo"
   CreateShortcut "$SMPROGRAMS\Clavo\Clavo.lnk" "$INSTDIR\Clavo.exe" \
     '--engine "$INSTDIR\AutoHotkey64.exe" --engine-args "PromptPocket.ahk --headless --data $APPDATA\PromptPocket"' \
     "$INSTDIR\Clavo.exe" 0
