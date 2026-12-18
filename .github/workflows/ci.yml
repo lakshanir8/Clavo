@@ -126,6 +126,63 @@ jobs:
           dotnet publish shell/PromptPocket.Shell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
           Copy-Item -Recurse ui out/ui
 
+      - name: "Installer: build Clavo-Setup, install it silently, uninstall it, prove the payload"
+        shell: pwsh
+        run: |
+          # The installer has never been built anywhere. This builds it, installs it the way a
+          # person would (silently, per user, no admin), checks every file it is supposed to lay
+          # down, then uninstalls it and checks the install directory and the registry key are
+          # gone. What it cannot check is how it looks and feels on a real PC: shortcuts, the
+          # finish page and SmartScreen stay a human check.
+          function Stage([string]$m) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
+          choco install nsis -y --no-progress | Select-Object -Last 1
+          Stage "building the installer"
+          pwsh installer\build.ps1 -Version 0.2.0
+          if ($LASTEXITCODE -ne 0) { Write-Host "INSTALLER BUILD FAILED"; exit 3 }
+          $setup = Join-Path $PWD "installer\Clavo-Setup-0.2.0.exe"
+          if (-not (Test-Path $setup)) { Write-Host "INSTALLER BUILD WROTE NO SETUP EXE"; exit 3 }
+          Get-Item $setup | Select-Object Name, Length | Format-Table
+
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Clavo"
+          Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+          Stage "installing silently"
+          $p = Start-Process -FilePath $setup -ArgumentList "/S" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "INSTALL TIMED OUT"; exit 3 }
+          Stage ("installer exited with code " + $p.ExitCode)
+          for ($i = 0; $i -lt 30 -and -not (Test-Path (Join-Path $dir "Clavo.exe")); $i++) { Start-Sleep 1 }
+
+          $want = @("Clavo.exe", "AutoHotkey64.exe", "PromptPocket.ahk", "Uninstall.exe",
+                    "ui\manager.html", "src\Engine.ahk", "lib\sqlite3.dll", "LICENSE")
+          $missing = @()
+          foreach ($f in $want) {
+            if (Test-Path (Join-Path $dir $f)) { Write-Host "PASS installed $f" } else { Write-Host "FAIL missing $f"; $missing += $f }
+          }
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Clavo"
+          if (Test-Path $key) { Write-Host "PASS uninstall entry registered" } else { Write-Host "FAIL no uninstall entry"; $missing += "uninstall-key" }
+          $link = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Clavo\Clavo.lnk"
+          if (Test-Path $link) { Write-Host "PASS start menu shortcut" } else { Write-Host "FAIL no start menu shortcut"; $missing += "shortcut" }
+          Stage "installed files"
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table
+
+          if ($missing.Count -gt 0) {
+            Write-Host ("INSTALL FAILED: " + ($missing -join ", "))
+            exit 3
+          }
+
+          Stage "uninstalling silently"
+          $u = Start-Process -FilePath (Join-Path $dir "Uninstall.exe") -ArgumentList "/S" -PassThru
+          if (-not $u.WaitForExit(120000)) { $u.Kill(); Write-Host "UNINSTALL TIMED OUT"; exit 3 }
+          for ($i = 0; $i -lt 60 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+          $left = @()
+          if (Test-Path $dir) { Write-Host "FAIL the install directory is still there"; $left += "directory" } else { Write-Host "PASS install directory removed" }
+          if (Test-Path $key) { Write-Host "FAIL the uninstall entry is still there"; $left += "uninstall-key" } else { Write-Host "PASS uninstall entry removed" }
+          if (Test-Path $link) { Write-Host "FAIL the shortcut is still there"; $left += "shortcut" } else { Write-Host "PASS shortcut removed" }
+          if ($left.Count -gt 0) {
+            Write-Host ("UNINSTALL FAILED: " + ($left -join ", "))
+            exit 3
+          }
+          Write-Host "installer ok: built, installed, checked and removed"
+
       - name: Stage PC-test package (runnable folder, nothing installs itself)
         shell: pwsh
         run: |
@@ -375,6 +432,8 @@ jobs:
             smoke.err.txt
             e2e.mp4
             ffmpeg.log
+            installer/Clavo-Setup-*.exe
+            tests/e2e-actions-results.txt
             e2e-data/
             tests/e2e-focus-results.txt
             engine-events.log
