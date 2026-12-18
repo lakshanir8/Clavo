@@ -320,6 +320,11 @@ class Engine {
     ; the text at the caret (expand). Trust gates run first, so nothing is read from a field
     ; we would not suggest in, and nothing is pasted into a window the user has left.
     RunAction(name, instruction := "") {
+        ; A press that arrives always leaves a line, before any gate. Without it, "the press never
+        ; reached the engine" and "a gate refused without journalling" are the same log - and a
+        ; read-only field on the runner produced exactly that ambiguity, with nothing after it.
+        ctx := Win.ActiveCtx()
+        this.Log(Map("event", "action-press", "name", name, "exe", ctx["exe"], "hwnd", ctx["hwnd"]))
         if !this.cfg["actionsEnabled"]
             return this.ActionRefuse(name, "disabled")
         if this.paused
@@ -332,7 +337,11 @@ class Engine {
             return this.ActionRefuse(name, "busy")
         if this.cfg["skipPasswordFields"] && Win.IsPasswordField()
             return this.ActionRefuse(name, "password")
-        ctx := Win.ActiveCtx()
+        ; Read-only sits at the same gate as password, through the same primitive: this is the
+        ; gate that fires. Focus.Detect stays below as a second net for fields it can classify
+        ; but ControlGetFocus cannot (a browser's read-only element).
+        if this.cfg["skipPasswordFields"] && Win.IsReadOnlyField()
+            return this.ActionRefuse(name, "readonly")
         if StrLower(ctx["exe"]) = "clavo.exe"
             return this.ActionRefuse(name, "self")
         if Win.IsExcluded(ctx, this.cfg["excludeApps"])

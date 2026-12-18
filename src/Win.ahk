@@ -69,6 +69,19 @@ class Win {
         return false
     }
 
+    ; The read-only twin of the check above, and deliberately the same primitive: the focused
+    ; control of the active window and its style. A read-only field used to be caught only by
+    ; Focus.Detect (GetGUIThreadInfo, then MSAA), and on a real desktop that produced no refusal
+    ; at all for a read-only Edit while the password check right beside it worked.
+    static IsReadOnlyField() {
+        try {
+            h := ControlGetFocus("A")
+            if h && (ControlGetStyle(h) & 0x800)      ; ES_READONLY
+                return InStr(WinGetClass(h), "Edit") ? true : false
+        }
+        return false
+    }
+
     static IsExcluded(ctx, list) {
         for e in list
             if ctx["exe"] != "" && StrLower(ctx["exe"]) = StrLower(e)

@@ -157,8 +157,14 @@ roEdit.Focus()
 Sleep(400)
 from := StrLen(LogText())
 Send("^!r")
-Check("a read-only field is refused", WaitLog('"event":"action-refused"', 8000, from))
-Check("the refusal names read-only", InStr(SubStr(LogText(), from + 1), '"reason":"readonly"'))
+refused := WaitLog('"event":"action-refused"', 8000, from)
+; Which of the two it was when nothing is refused: the press never reached the engine, or it
+; arrived and no gate said why. The engine now journals the press before every gate, so the log
+; answers it instead of costing another run.
+pressed := InStr(SubStr(LogText(), from + 1), '"event":"action-press"')
+Check("a read-only field is refused", refused,
+    refused ? "" : (pressed ? "the press arrived and no gate journalled a refusal" : "the press never reached the engine"))
+Check("the refusal names read-only", InStr(SubStr(LogText(), from + 1), '"reason":"readonly"'), SubStr(StrReplace(SubStr(LogText(), from + 1), "`n", " | "), 1, 200))
 ro.Destroy()
 
 ; 4. the pause gate refuses instead of acting
