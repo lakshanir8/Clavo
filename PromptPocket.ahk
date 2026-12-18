@@ -67,7 +67,7 @@ ReportFatal(msg) {
 OnError(OnFatal)
 OnFatal(e, mode) {
     global nogui, headless
-    ReportFatal("Unhandled error: " e.Message " (" e.What " line " e.Line ")")
+    ReportFatal("Unhandled error: " e.Message " (" e.What " line " e.Line ")`n" e.Stack)
     if (nogui || headless)
         ExitApp(3)      ; no dialog, and no exit code 0: an automated run has to see the death
     return 0            ; interactive: default handling, so the user gets a dialog to read

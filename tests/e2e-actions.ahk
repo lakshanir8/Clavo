@@ -1,0 +1,134 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+OnError(OnCrash)   ; no dialog in CI, and no exit code 0 for a run that died
+; In-place actions, end to end, on a real desktop: a real edit control, the real hotkey, a real
+; HTTP call over loopback and the paste back into the same field. Only the model is a mock.
+;
+; This is the feature the demo exists for and it had never been run outside unit tests, so every
+; step is checked separately: the selection is read, the model is asked, the field is replaced,
+; the latency is recorded, the pause gate refuses, and undo puts the original text back.
+;
+; Usage: AutoHotkey64.exe e2e-actions.ahk <path-to-AutoHotkey64.exe> [endpoint]
+; Needs bench\mock-model-server.py listening on the endpoint (default http://127.0.0.1:8099).
+; Results in tests\e2e-actions-results.txt. Exit code = failures.
+SendLevel(1)
+ahk := A_Args.Length ? A_Args[1] : A_AhkPath
+endpoint := A_Args.Length >= 2 ? A_Args[2] : "http://127.0.0.1:8099"
+root := A_ScriptDir "\.."
+data := A_Temp "\pp-act"
+try DirDelete(data, 1)
+DirCreate(data)
+FileCopy(root "\sample\e2e-notes.json", data "\notes.json")
+logf := data "\events.log"
+settings := '{"logFile":"' StrReplace(logf, "\", "\\") '","clipboardRestoreMs":400'
+    . ',"modelRoute":"local","aiEndpoint":"' endpoint '","localModel":"mock"'
+    . ',"actionsEnabled":1,"actionRewrite":"^!r","actionUndo":"^!z"}'
+FileAppend(settings, data "\settings.json", "UTF-8")
+
+report := "", failed := 0
+resPath := A_ScriptDir "\e2e-actions-results.txt"
+if FileExist(resPath)
+    try FileDelete(resPath)
+OnCrash(e, mode) {
+    global resPath
+    try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, resPath, "UTF-8")
+    ExitApp(3)
+}
+Check(name, cond, extra := "") {
+    global report, failed
+    line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
+    report .= line "`n"
+    if !cond
+        failed++
+    FileAppend(line "`n", resPath, "UTF-8")
+}
+LogText() {
+    static last := ""
+    loop 5 {
+        try {
+            last := FileExist(logf) ? FileRead(logf, "UTF-8") : ""
+            return last
+        }
+        Sleep(20)
+    }
+    return last
+}
+WaitLog(needle, ms := 8000, from := 0) {
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        jl := LogText()
+        if StrLen(jl) > from && InStr(SubStr(jl, from + 1), needle)
+            return true
+        Sleep(50)
+    }
+    return false
+}
+NotepadText() {
+    try return ControlGetText("Edit1", "ahk_exe notepad.exe")
+    try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
+    return ""
+}
+Field(n) {
+    ; last "name":value for a numeric field in the journal, so a run reports its own latency
+    global logf
+    out := ""
+    pos := 1
+    while RegExMatch(LogText(), '"' n '":(\d+)', &m, pos) {
+        out := m[1]
+        pos := m.Pos + m.Len
+    }
+    return out
+}
+
+original := "this are a test"
+Run(Format('"{1}" "{2}\PromptPocket.ahk" --data "{3}" --nogui', ahk, root, data), , , &enginePid)
+Check("engine starts", WaitLog('"event":"ready"', 10000))
+Run("notepad.exe")
+WinWait("ahk_exe notepad.exe", , 10)
+WinActivate("ahk_exe notepad.exe")
+Sleep(1200)
+Send("{Esc}")        ; close any Windows 11 notepad restore/tip popup
+Sleep(300)
+
+; 1. rewrite the selection: type, select all, press the hotkey
+Send(original)
+Send("^a")
+Sleep(200)
+from := StrLen(LogText())
+Send("^!r")
+Check("the hotkey is answered", WaitLog('"event":"action"', 20000, from))
+jl := SubStr(LogText(), from + 1)
+Check("the selection was read, not the whole field", InStr(jl, '"src":"selection"'))
+Check("the model was asked over the local route", InStr(jl, '"route":"local"') && InStr(jl, '"api":"llamacpp"'))
+Check("the action reports success", InStr(jl, '"ok":1'))
+ms := Field("ms")
+Check("the whole action is timed", ms != "" && Integer(ms) > 0, "ms " ms)
+Check("the model leg is timed", Field("modelMs") != "", "modelMs " Field("modelMs"))
+Sleep(600)
+txt := NotepadText()
+Check("the field holds the rewritten text", InStr(txt, "tracking number") > 0, txt)
+Check("the typed original is gone from the field", !InStr(txt, original), txt)
+
+; 2. undo puts the original back
+from := StrLen(LogText())
+Send("^!z")
+Check("undo is journalled", WaitLog('"event":"undo"', 8000, from))
+Check("undo reports it ran", InStr(SubStr(LogText(), from + 1), '"ok":1'))
+Sleep(600)
+back := NotepadText()
+Check("undo put the original text back", back = original, back)
+
+; 3. the pause gate refuses instead of acting
+Send("^!p")
+WaitLog('"event":"paused"', 4000)
+from := StrLen(LogText())
+Send("^!r")
+Check("a paused engine refuses the action", WaitLog('"event":"action-refused"', 6000, from))
+Check("the refusal names the reason", InStr(SubStr(LogText(), from + 1), '"reason":"paused"'))
+Send("^!p")
+WaitLog('"event":"resumed"', 4000)
+
+try ProcessClose(enginePid)
+FileAppend("failed=" failed "`n", resPath, "UTF-8")
+try ProcessClose("notepad.exe")
+ExitApp(failed)

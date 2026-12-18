@@ -279,7 +279,7 @@ class Engine {
             if key = ""
                 continue
             try {
-                Hotkey(key, this.RunAction.Bind(name))
+                Hotkey(key, ObjBindMethod(this, "RunAction", name))   ; a bare method reference leaves `this` unbound
                 this.hotkeysRegistered.Push(key)
             } catch as e {
                 this.Log(Map("event", "error", "message", "bad hotkey '" key "' for " name ": " e.Message))
@@ -288,7 +288,7 @@ class Engine {
         key := Trim(String(this.cfg["actionUndo"]))
         if key != "" {
             try {
-                Hotkey(key, this.UndoLast)
+                Hotkey(key, ObjBindMethod(this, "UndoLast"))
                 this.hotkeysRegistered.Push(key)
             } catch as e {
                 this.Log(Map("event", "error", "message", "bad hotkey '" key "' for undo: " e.Message))
@@ -324,6 +324,7 @@ class Engine {
         route := Model.Route(this.cfg, this.keyValue)
         if !route["ok"]
             return this.ActionRefuse(name, "no-route", route["why"])
+        Win.WaitModifiersUp()          ; the chord that fired this is still held for a moment
         t0 := A_TickCount
         sel := this.ReadSelection()
         text := sel["text"]
@@ -424,6 +425,7 @@ class Engine {
         if this.chars.Length
             return this.Log(Map("event", "undo", "ok", 0, "reason", "typed-since"))
         this.busy := true
+        Win.WaitModifiersUp()
         Send("^z")
         SetTimer(() => (this.busy := false), -120)
         this.Log(Map("event", "undo", "ok", 1, "how", "ctrl-z", "name", u["name"]))

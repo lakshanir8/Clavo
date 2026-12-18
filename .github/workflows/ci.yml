@@ -94,6 +94,21 @@ jobs:
           if (Test-Path tests\e2e-results.txt) { Get-Content tests\e2e-results.txt }
           exit $p.ExitCode
 
+      - name: "In-place actions e2e (selection, model over loopback, paste back, undo, pause gate)"
+        shell: pwsh
+        run: |
+          $srv = Start-Process python -ArgumentList "bench/mock-model-server.py","--port","8099","--delay-ms","40","--log","actions-mock.log" -PassThru
+          Start-Sleep 2
+          $code = 1
+          try {
+            pwsh tests\run-tests.ps1 -Script tests\e2e-actions.ahk -TimeoutSec 240 -Results tests\e2e-actions-results.txt -Ahk "$PWD\ahk\AutoHotkey64.exe"
+            $code = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          }
+          Get-Content actions-mock.log -ErrorAction SilentlyContinue | Select-Object -Last 3
+          exit $code
+
       - name: "Pause late-press probe (a pause hotkey delivered late must not re-pause after the hook resumed)"
         shell: pwsh
         run: pwsh tests\run-tests.ps1 -Script tests\e2e-pause-late.ahk -TimeoutSec 120 -Results tests\e2e-pause-late-results.txt

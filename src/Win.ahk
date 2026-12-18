@@ -38,6 +38,20 @@ class Win {
         return Map("x", 0, "y", 0, "src", "none")
     }
 
+    ; The chord that fired the hotkey is still under the user's fingers when the next keystroke is
+    ; sent, and a physical Ctrl or Alt still held turns ^c into Ctrl+Alt+C, which copies nothing.
+    ; Wait, briefly and with a cap, for the modifiers to come up before sending.
+    static WaitModifiersUp(ms := 800) {
+        t := A_TickCount
+        while A_TickCount - t < ms {
+            if !(GetKeyState("Ctrl") || GetKeyState("Alt") || GetKeyState("Shift")
+                || GetKeyState("LWin") || GetKeyState("RWin"))
+                return true
+            Sleep(10)
+        }
+        return false
+    }
+
     static ActiveCtx() {
         try {
             hwnd := WinExist("A")
