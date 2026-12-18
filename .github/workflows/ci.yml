@@ -154,6 +154,20 @@ jobs:
           if (Test-Path tests\e2e-focus-results.txt) { Get-Content tests\e2e-focus-results.txt }
           exit $p.ExitCode
 
+      - name: "MSAA fault e2e (a faulting accessible object takes the probe, not the engine)"
+        shell: pwsh
+        run: |
+          # Run 50199107844 died with "Invalid memory read/write" in acc.accFocus, called from
+          # Focus.Detect on a 200 ms timer. try/catch cannot stop an access violation, so that call
+          # now runs in its own process (src\MsaaProbe.ahk). This makes the probe fail and checks
+          # the engine journals it once for the app, keeps running and keeps detecting elsewhere.
+          pwsh tests\run-tests.ps1 -Script tests\e2e-msaa-fault.ahk -TimeoutSec 180 -Results tests\e2e-msaa-fault-results.txt -Ahk "$PWD\ahk\AutoHotkey64.exe"
+          $code = $LASTEXITCODE
+          Copy-Item "$env:TEMP\pp-msaa\events.log" msaa-events.log -ErrorAction SilentlyContinue
+          Copy-Item "$env:TEMP\pp-msaa\engine-error.log" msaa-engine-error.log -ErrorAction SilentlyContinue
+          Get-Content msaa-events.log -ErrorAction SilentlyContinue | Select-Object -Last 8
+          exit $code
+
       - name: Publish shell
         run: |
           dotnet publish shell/PromptPocket.Shell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
@@ -468,6 +482,9 @@ jobs:
             installer/Clavo-Setup-*.exe
             tests/e2e-actions-results.txt
             tests/e2e-key-route-results.txt
+            tests/e2e-msaa-fault-results.txt
+            msaa-events.log
+            msaa-engine-error.log
             key-events-good.log
             key-events-bad.log
             key-events-dead.log

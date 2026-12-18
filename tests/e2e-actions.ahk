@@ -168,14 +168,21 @@ Check("the refusal names read-only", InStr(SubStr(LogText(), from + 1), '"reason
 ro.Destroy()
 
 ; 4. the pause gate refuses instead of acting
+; Every wait here is scoped to a position taken before the key is sent. An unscoped wait finds
+; the "paused" this test's own earlier fallback wrote, returns at once, and presses into a race -
+; which is how this check failed a run while the engine was fine.
+WinActivate("ahk_exe notepad.exe")   ; the pause hotkey is pressed while working, not on the popup
+Sleep(300)
+from := StrLen(LogText())
 Send("^!p")
-WaitLog('"event":"paused"', 4000)
+Check("the engine paused", WaitLog('"event":"paused"', 8000, from))
 from := StrLen(LogText())
 Send("^!r")
 Check("a paused engine refuses the action", WaitLog('"event":"action-refused"', 6000, from))
 Check("the refusal names the reason", InStr(SubStr(LogText(), from + 1), '"reason":"paused"'))
+from := StrLen(LogText())
 Send("^!p")
-WaitLog('"event":"resumed"', 4000)
+WaitLog('"event":"resumed"', 4000, from)
 
 try ProcessClose(enginePid)
 FileAppend("failed=" failed "`n", resPath, "UTF-8")

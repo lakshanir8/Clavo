@@ -34,6 +34,7 @@ class Engine {
         this.aiCtx := ""               ; field/page context for the model (memory only, never logged)
         this.aiReqQ := ""              ; typed buffer the in-flight request was made for
         this.aiDebounce := ObjBindMethod(this, "AiFire")
+        this.msaaFaulted := Map()      ; exe -> 1, so a broken app is named once, not per tick
     }
 
     ; AI ghost mode: ghost focus mode fed by a local model instead of notes.
@@ -139,6 +140,10 @@ class Engine {
         this.Reset()                 ; leaving a field clears the buffer and any popup
         if !det
             return
+        ; MSAA, out of process, answered "I could not look" - the app's accessible object faults.
+        ; Say so once for that app and keep running: detection degrades, the engine does not die.
+        if det.Has("src") && (det["src"] = "msaa-fault" || det["src"] = "msaa-blocked")
+            return this.MsaaFault(det)
         ctx := Win.ActiveCtx()
         if det["kind"] != "edit"
             return this.Log(Map("event", "focus-skip", "reason", det["kind"], "exe", ctx["exe"]))
@@ -161,6 +166,28 @@ class Engine {
         } else {
             this.Browse(ctx)
         }
+    }
+
+    ; One line the first time an app's accessible object faults a probe; after that the app is
+    ; never probed again. Without the once-per-app rule a broken app would write a line every
+    ; tick, and the journal is the thing people read to find out what happened.
+    MsaaFault(det) {
+        exe := ""
+        try exe := WinGetProcessName(det["hwnd"])
+        if exe = ""
+            exe := "?"
+        key := StrLower(exe)
+        if this.msaaFaulted.Has(key)
+            return
+        this.msaaFaulted[key] := 1
+        ; A probe that died means this app's accessible object is broken: stop asking it. A probe
+        ; that only hung is a slow app, and Focus asks again in a while.
+        why := det.Has("why") ? det["why"] : "blocked"
+        if why != "the probe hung"
+            Focus.BlockMsaa(exe)
+        this.Log(Map("event", "msaa-fault", "exe", exe,
+            "why", why,
+            "note", "no MSAA for this app from now on; the engine keeps running"))
     }
 
     ; Empty-query load on field focus: top notes by usage (Ranker treats "" as browse).
