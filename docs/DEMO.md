@@ -117,6 +117,12 @@ These are the things no automated test can judge, so they are worth a few minute
 4. Does the card stay out of the way of what you are typing?
 5. Do the refusals read like plain English rather than error codes?
 6. When you uninstall, is everything gone except your notes? Your notes are kept on purpose.
+7. Open `%APPDATA%\PromptPocket\events.log` after the first launch and read the first line. You
+   should see `"event":"msaa-probe"` with an `"exe"` that is an `AutoHotkey64.exe` sitting in the
+   same folder Clavo was installed into (`%LOCALAPPDATA%\Programs\Clavo`), not `Clavo.exe`. That
+   line names the small helper Clavo uses to ask other apps where the text field is. If it says
+   `"event":"msaa-off"` instead, the reason is in the same line and Clavo still works - it just
+   stops offering itself in apps whose fields Windows cannot identify by itself, such as browsers.
 
 If something looks wrong, the app keeps a plain log of what it decided. It is a text file called
 `events.log` in `%APPDATA%\PromptPocket`, and the last few lines usually say what happened.
