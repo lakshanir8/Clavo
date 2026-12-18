@@ -62,6 +62,14 @@ LastStage() {
             out := line
     return out = "" ? "no presenter-trace line" : out
 }
+LastStr(s, key) {
+    out := "", pos := 1
+    while RegExMatch(s, '"' key '":"([^"]*)"', &m, pos) {
+        out := m[1]
+        pos := m.Pos + m.Len
+    }
+    return out
+}
 LastInt(s, key) {
     out := "", pos := 1
     while RegExMatch(s, '"' key '":(-?\d+)', &m, pos) {
@@ -93,8 +101,17 @@ Check("the presenter finished the render", WaitLog('"event":"presenter-trace","s
     "last presenter stage: " LastStage())
 Sleep(1200)                        ; well past the reposition that follows a show
 showY := LastInt(LogText(), "caretY")
+; The engine reads the caret from GetGUIThreadInfo, and falls back to the focused control's corner
+; when it cannot see one. A fallback is not a caret: the follow refuses it (Engine.Reposition), so
+; in a session with no readable caret no driver can make the popup follow, and the follow checks
+; below can only fail. Name the environment instead of blaming the timer.
+showSrc := LastStr(LogText(), "caretSrc")
+canFollow := showSrc = "gti" || showSrc = "caretgetpos"
+Check("the engine has a caret it can follow", canFollow,
+    "caretSrc " showSrc " on the show line" (canFollow ? "" : ": the popup sits at a fallback position, not a caret; the two follow checks are not run in this session"))
 selBefore := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF     ; EM_GETSEL: start
 from := StrLen(LogText())
+if canFollow {
 driver := "posted VK_DOWN"
 PostMessage(0x0100, 0x28, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYDOWN
 PostMessage(0x0101, 0x28, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYUP
@@ -126,10 +143,11 @@ if !followed {
 }
 seg := SubStr(LogText(), from + 1)
 Check("the popup followed the caret", followed,
-    followed ? "driver " driver : "no follow event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved"))
+    followed ? "driver " driver : "no follow event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved") ", caretSrc " showSrc)
 followY := LastInt(seg, "caretY")
 Check("it followed to the new caret, not the old one", followed && followY != "" && followY != showY,
     "caret y " showY " -> " (followY = "" ? "no follow event" : followY))
+}   ; canFollow
 Check("the engine did not die", !FileExist(data "\engine-error.log"),
     FileExist(data "\engine-error.log") ? SubStr(StrReplace(FileRead(data "\engine-error.log", "UTF-8"), "`n", " "), 1, 180) : "")
 

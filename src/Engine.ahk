@@ -708,10 +708,19 @@ class Engine {
         ; ("focus"), is not a caret position: keep the popup where it is rather than move it
         ; somewhere wrong. The follow timer insists on this; the 50 ms reposition after a show
         ; keeps its old behaviour so a show is never left without a position.
-        if guarded && pos["src"] != "gti" && pos["src"] != "caretgetpos"
+        ; Silent by design: a fallback is not a caret, so the popup stays put. Silence is also how a
+        ; run came to blame the follow timer for a session with no caret, so each reason is written
+        ; once and then left alone - once per distinct reason, not once per tick, so a long session
+        ; cannot flood the journal.
+        if guarded && pos["src"] != "gti" && pos["src"] != "caretgetpos" {
+            this.SkipCaret("src:" pos["src"], pos)
             return
-        if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"]
+        }
+        if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"] {
+            if guarded
+                this.SkipCaret("same:" pos["src"], pos)
             return
+        }
         this.lastPos := pos
         tRender := A_TickCount
         try this.ui.Render(items, sel, pos["x"], pos["y"])
@@ -726,6 +735,15 @@ class Engine {
             ev["popX"] := r["x"], ev["popY"] := r["y"]
         }
         this.Log(ev)
+    }
+
+    ; The follow's reasons for doing nothing, each written once per distinct reason.
+    SkipCaret(reason, pos) {
+        if this.HasProp("caretSkip") && this.caretSkip = reason
+            return
+        this.caretSkip := reason
+        this.Log(Map("event", "caret-skip", "reason", reason, "caretSrc", pos["src"],
+            "caretX", pos["x"], "caretY", pos["y"]))
     }
 
     Hide() {
