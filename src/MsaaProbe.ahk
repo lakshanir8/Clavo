@@ -15,8 +15,14 @@
 #Include Focus.ahk
 
 out := A_Args.Length >= 2 ? A_Args[2] : ""
+; The fault hook below is shipped, on purpose. It is kept rather than compiled out because it is
+; what makes "the probe dies and the engine does not" testable on every run instead of once by
+; hand. It is safe to ship: it lives in this probe process, which the engine starts with no
+; arguments and kills after 400 ms, and it needs the environment variable set to exactly 1 or av.
+; Nothing in the app sets it, and if anything did, the worst it can do is make this process exit
+; without an answer - the engine journals one msaa-fault line for the app and keeps running.
 fault := EnvGet("CLAVO_MSAA_PROBE_FAULT")
-if fault != "" {
+if fault = "1" || fault = "av" {
     ; Test hook, set by tests\e2e-msaa-fault.ahk and by nothing else. Two ways to die, and the
     ; difference matters:
     ;   =1   the deterministic one CI runs: exit without an answer, so the engine's handling of a

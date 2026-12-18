@@ -199,7 +199,7 @@ jobs:
           for ($i = 0; $i -lt 30 -and -not (Test-Path (Join-Path $dir "Clavo.exe")); $i++) { Start-Sleep 1 }
 
           $want = @("Clavo.exe", "AutoHotkey64.exe", "PromptPocket.ahk", "Uninstall.exe",
-                    "ui\manager.html", "src\Engine.ahk", "lib\sqlite3.dll", "LICENSE")
+                    "ui\manager.html", "src\Engine.ahk", "src\MsaaProbe.ahk", "lib\sqlite3.dll", "LICENSE")
           $missing = @()
           foreach ($f in $want) {
             if (Test-Path (Join-Path $dir $f)) { Write-Host "PASS installed $f" } else { Write-Host "FAIL missing $f"; $missing += $f }

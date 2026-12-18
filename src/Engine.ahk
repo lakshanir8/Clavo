@@ -117,6 +117,13 @@ class Engine {
             SetTimer(this.focusPoll, 200)
             this.focusTimerOn := true
         }
+        ; One line saying what will run the MSAA probe, or why nothing will. Without it a build
+        ; that cannot find its interpreter looks exactly like an app with no text fields.
+        it := Focus.ResolveInterpreter()
+        if it["ok"]
+            this.Log(Map("event", "msaa-probe", "exe", it["exe"], "script", Focus.ProbePath()))
+        else
+            this.Log(Map("event", "msaa-off", "why", it["why"], "note", "focus detection is Win32 classes only"))
     }
 
     StopFocusWatch() {

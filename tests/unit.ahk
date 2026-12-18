@@ -152,6 +152,23 @@ Check("win32 RichEdit family is editable", Focus.ClassifyWin32("RichEditD2DPT", 
 Check("win32 password style wins", Focus.ClassifyWin32("Edit", 0x20) = "password" && Focus.ClassifyWin32("Edit", 0x820) = "password")
 Check("win32 read-only style", Focus.ClassifyWin32("Edit", 0x800) = "readonly")
 Check("win32 unknown class is not editable", Focus.ClassifyWin32("Chrome_RenderWidgetHostHWND", 0) = "" && Focus.ClassifyWin32("Button", 0) = "")
+
+; --- which interpreter runs the MSAA probe ------------------------------------------
+; A compiled build can report the app's own exe as A_AhkPath; launching that would start a second
+; Clavo instead of a probe and silently cost focus detection on every real machine.
+ahkReal := A_AhkPath
+Check("the interpreter running this test is accepted", Focus.PickInterpreter([ahkReal], "")["ok"] = 1)
+Check("the app itself is never accepted as the probe interpreter",
+    Focus.PickInterpreter([ahkReal], ahkReal)["ok"] = 0)
+Check("a file that is not named like an interpreter is refused",
+    Focus.PickInterpreter([A_ScriptDir "\..\PromptPocket.ahk"], "")["ok"] = 0)
+Check("a missing interpreter is refused",
+    Focus.PickInterpreter([A_ScriptDir "\nope\AutoHotkey64.exe"], "")["ok"] = 0)
+Check("an empty candidate is skipped, the next one wins",
+    Focus.PickInterpreter(["", ahkReal], "")["ok"] = 1 && Focus.PickInterpreter(["", ahkReal], "")["exe"] = ahkReal)
+Check("nothing acceptable says why", InStr(Focus.PickInterpreter([], "")["why"], "interpreter") > 0)
+Check("the picker never returns the app even when it is listed first",
+    Focus.PickInterpreter([ahkReal, A_ScriptDir "\..\PromptPocket.ahk"], "")["exe"] = ahkReal)
 Check("msaa text role is editable", Focus.ClassifyMsaa(42, 0) = "edit")
 Check("msaa protected is password", Focus.ClassifyMsaa(42, 0x20000000) = "password")
 Check("msaa read-only", Focus.ClassifyMsaa(42, 0x40) = "readonly")

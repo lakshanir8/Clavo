@@ -91,6 +91,20 @@ The app is deliberately quiet, but when it refuses it says why, in a short line:
 - **The text changed while it was thinking**: you carried on typing or clicked elsewhere, so it
   threw its answer away rather than paste it in the wrong place. Try again.
 
+## The one helper process
+
+For apps whose text fields Windows cannot classify by itself (browsers, Electron apps), Clavo asks
+the accessibility layer what has the focus. That call can crash the program that makes it, because
+it runs inside the other app's code, so Clavo makes it in a small separate process (`src\MsaaProbe.ahk`,
+one per window) instead of in the engine. If that probe crashes, Clavo writes one `msaa-fault` line
+for that app and carries on with the popup and the actions; it simply stops offering itself in that
+app. The journal says `msaa-probe` at startup with the interpreter it will use, so a build that
+cannot find it says so instead of looking like an app with no text fields.
+
+`CLAVO_MSAA_PROBE_FAULT` makes that probe fail on purpose; it exists so the automated tests can
+prove Clavo survives a probe crash on every run. It only ever affects that short-lived helper
+process - never the engine - and the app itself never sets it.
+
 ## What to look at when you try it on a real PC
 
 These are the things no automated test can judge, so they are worth a few minutes:

@@ -125,11 +125,45 @@ class Focus {
 
     static ProbePath() => A_ScriptDir "\src\MsaaProbe.ahk"
 
+    ; Which interpreter runs the probe. Never assume A_AhkPath: in a compiled build it can be the
+    ; app's own exe, and launching that would start a second Clavo instead of a probe - focus
+    ; detection would die on every real machine while CI, which runs the script form, stayed green.
+    ; So the interpreter is looked for beside the app and accepted only if it is named like an
+    ; AutoHotkey interpreter, exists, and is not the app itself. Pure: unit-tested.
+    static PickInterpreter(candidates, selfPath) {
+        self := StrLower(Trim(String(selfPath)))
+        for c in candidates {
+            p := Trim(String(c))
+            if p = ""
+                continue
+            if self != "" && StrLower(p) = self      ; never the running app
+                continue
+            parts := StrSplit(p, "\")
+            name := StrLower(parts[parts.Length])
+            if name != "autohotkey64.exe" && name != "autohotkey32.exe"
+                continue
+            if !FileExist(p)
+                continue
+            return Map("ok", 1, "exe", p)
+        }
+        return Map("ok", 0, "why", "no AutoHotkey interpreter beside the app")
+    }
+
+    ; The install folder first (that is the copy the installer lays down and the shortcut points
+    ; at), then A_AhkPath when this is a script rather than a compiled build.
+    static ResolveInterpreter() {
+        cands := [A_ScriptDir "\AutoHotkey64.exe", A_ScriptDir "\AutoHotkey32.exe"]
+        if !A_IsCompiled && A_AhkPath != ""
+            cands.Push(A_AhkPath)
+        return Focus.PickInterpreter(cands, A_IsCompiled ? A_ScriptFullPath : "")
+    }
+
     ; MSAA through a separate process. Returns Map("ok",1,"role",R,"state",S) or
     ; Map("ok",0,"why",...). Never throws: anything wrong is an answer of "unknown".
     static MsaaViaProbe(hwnd) {
-        if !A_AhkPath
-            return Map("ok", 0, "why", "no interpreter to run the probe")
+        it := Focus.ResolveInterpreter()
+        if !it["ok"]
+            return Map("ok", 0, "why", it["why"])
         probe := Focus.ProbePath()
         if !FileExist(probe)
             return Map("ok", 0, "why", "the probe script is missing")
@@ -137,7 +171,7 @@ class Focus {
         if FileExist(out)
             try FileDelete(out)
         pid := 0
-        try Run(Format('"{1}" "{2}" {3} "{4}"', A_AhkPath, probe, hwnd, out), , "Hide", &pid)
+        try Run(Format('"{1}" "{2}" {3} "{4}"', it["exe"], probe, hwnd, out), , "Hide", &pid)
         catch
             return Map("ok", 0, "why", "the probe would not start")
         t := A_TickCount
