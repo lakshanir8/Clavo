@@ -136,7 +136,32 @@ Sleep(600)
 back := NotepadText()
 Check("undo put the original text back", back = original, back)
 
-; 3. the pause gate refuses instead of acting
+; 3. the trust gates: a password field and a read-only field are refused, never read
+pw := Gui("+AlwaysOnTop", "clavo-actions-password")
+pwEdit := pw.AddEdit("w300 Password", "")
+pw.Show("w320 h90")
+Sleep(400)
+pwEdit.Focus()
+Sleep(400)
+from := StrLen(LogText())
+Send("^!r")
+Check("a password field is refused", WaitLog('"event":"action-refused"', 8000, from))
+Check("the refusal names the password", InStr(SubStr(LogText(), from + 1), '"reason":"password"'))
+pw.Destroy()
+
+ro := Gui("+AlwaysOnTop", "clavo-actions-readonly")
+roEdit := ro.AddEdit("w300 ReadOnly", "read only text")
+ro.Show("w320 h90")
+Sleep(400)
+roEdit.Focus()
+Sleep(400)
+from := StrLen(LogText())
+Send("^!r")
+Check("a read-only field is refused", WaitLog('"event":"action-refused"', 8000, from))
+Check("the refusal names read-only", InStr(SubStr(LogText(), from + 1), '"reason":"readonly"'))
+ro.Destroy()
+
+; 4. the pause gate refuses instead of acting
 Send("^!p")
 WaitLog('"event":"paused"', 4000)
 from := StrLen(LogText())
