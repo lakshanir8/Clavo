@@ -136,6 +136,7 @@ g["Edit1"].Focus()
 Sleep(900)
 Check("popup shows for the test field", WaitLog('"event":"show",', 8000))
 Sleep(1200)                        ; well past the reposition that follows a show
+beforeX := LastInt(LogText(), "caretX")
 beforeY := LastInt(LogText(), "caretY")
 slFrom := FileExist(shellLog) ? StrLen(FileRead(shellLog, "UTF-8")) : 0
 selBefore := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF    ; EM_GETSEL: start
@@ -188,8 +189,10 @@ while A_TickCount - t < 5000 {
 Check("the popup followed a caret move made after the show", movedLine != "",
     movedLine != "" ? "driver " driver : "no moved event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved"))
 newY := NumField(movedLine, "caret_y")
+; "The new caret" is the caret's position pair, not its y: a driver that moves the caret along one
+; line changes x and leaves y where it was, so demanding a different y fails on a correct follow.
 Check("the followed popup sits at the new caret",
-    movedLine != "" && Adjacent(movedLine) && newY != beforeY,
+    movedLine != "" && Adjacent(movedLine) && (NumField(movedLine, "caret_x") != beforeX || newY != beforeY),
     "driver " driver ", caret y " beforeY " -> " (newY = "" ? "no moved event" : newY))
 Send("{Esc}")
 Sleep(300)

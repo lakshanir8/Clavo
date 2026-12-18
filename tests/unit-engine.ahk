@@ -170,6 +170,42 @@ Check("the journalled show carries the query and the top match", InStr(ev, '"que
 Check("a presenter that throws is recorded, not swallowed", InStr(ev, '"event":"presenter-error"') && InStr(ev, '"where":"show"'))
 Check("the show line is written even when the presenter threw", InStr(ev, '"event":"show","query":"de"'))
 
+; --- a caret the OS rectangle did not report -----------------------------------
+; The follow reads the thread's caret rectangle. When that does not move but the control's selection
+; did, the position has to come from the control itself, and the caret line says src "em". The read
+; is injected so this does not depend on how a particular Windows layer reports the rectangle: the
+; rectangle here never moves, and only the control-measured path can produce the caret line.
+gq := Gui("+AlwaysOnTop", "clavo-em-unit")
+gq.AddEdit("w420 h100 Multi", "first line`nsecond line")
+gq.Show("w440 h130")
+WinActivate("clavo-em-unit")
+Sleep(400)
+gq["Edit1"].Focus()
+Sleep(400)
+qh := gq["Edit1"].Hwnd
+cfgQ := Settings.Defaults()
+cfgQ["logFile"] := dir "\em.log"
+cfgQ["headless"] := 1
+enQ := Engine(nstore, cfgQ, HeadlessPresenter((ev) => 0))
+enQ.dataDir := dir
+enQ.items := [Map("id", "deploy", "title", "Deploy command", "text", "npm run deploy", "tags", [], "apps", [], "score", 1)]
+enQ.visible := true
+enQ.focusHwnd := qh
+enQ.caretRead := (*) => Map("x", 100, "y", 200, "src", "gti", "h", 13)   ; never moves
+enQ.lastPos := Map("x", 100, "y", 200)
+SendMessage(0x00B1, 0, 0, qh)              ; EM_SETSEL: the caret at the start
+Sleep(150)
+enQ.lastSel := Win.CaretSel(qh)            ; the selection before the move
+SendMessage(0x00B1, 12, 12, qh)            ; the caret moves; the rectangle does not
+Sleep(150)
+enQ.Reposition(true)
+emLog := FileExist(dir "\em.log") ? FileRead(dir "\em.log", "UTF-8") : ""
+Check("a caret the rectangle missed is followed from the control",
+    InStr(emLog, '"event":"caret"') && InStr(emLog, '"caretSrc":"em"'), SubStr(emLog, 1, 160))
+Check("the followed position is the control's, not the stale rectangle",
+    !InStr(emLog, '"caretY":200') && !InStr(emLog, '"caretX":100'), SubStr(emLog, 1, 160))
+try gq.Destroy()
+
 ; --- the crash that CI caught, pinned -----------------------------------------
 Check("__New leaves dataDir assignable and empty", en.dataDir = dir)
 Check("DataFolder falls back to settingsPath when unset", Engine(nstore, cfg, HeadlessPresenter((ev) => 0)).DataFolder() != "")

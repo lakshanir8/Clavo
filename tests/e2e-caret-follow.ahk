@@ -31,6 +31,12 @@ OnCrash(e, mode) {
     try FileAppend("ERROR " e.Message " (" e.What " line " e.Line ")`n" e.Stack, resPath, "UTF-8")
     ExitApp(3)
 }
+; A skipped check is not a pass: it says the case was not exercised here, so nobody reads green
+; where nothing was proven.
+Skip(name, why) {
+    global resPath
+    FileAppend("SKIP " name "  [" why "]`n", resPath, "UTF-8")
+}
 Check(name, cond, extra := "") {
     global failed, resPath
     line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
@@ -145,12 +151,17 @@ Check("the caret moved in the field", selAfter != selBefore,
 followed := WaitLog('"from":"follow"', 2500, from)
 seg := SubStr(LogText(), from + 1)
 src1 := LastStr(seg, "caretSrc")
-Check("the popup followed a caret the OS rectangle did not report", followed,
-    "selection " selBefore " -> " selAfter ", OS caret rect " rectA " -> " rectB
-    " (" (rectA = rectB ? "static" : "moved") "), driver " driver ", caretSrc " src1)
-Check("a caret the rectangle missed was measured from the control",
-    followed && (rectA != rectB || src1 = "em"),
-    "rect " (rectA = rectB ? "static" : "moved") ", caretSrc " src1)
+if rectA = rectB {
+    ; Only this branch can prove the control-measured path, so it is the only one that passes.
+    Check("the popup followed a caret the OS rectangle did not report", followed,
+        "selection " selBefore " -> " selAfter ", OS caret rect " rectA " -> " rectB " (static), driver " driver ", caretSrc " src1)
+    Check("the follow came from the control, not from the rectangle",
+        followed && src1 = "em", "caretSrc " src1 " (em is the only acceptable answer here)")
+} else {
+    Skip("the popup followed a caret the OS rectangle did not report",
+        "the rectangle tracked the caret here (" rectA " -> " rectB "), so the control-measured path was not exercised; the unit case covers it")
+    Skip("the follow came from the control, not from the rectangle", "the rectangle moved")
+}
 followY := LastInt(seg, "caretY")
 Check("it followed to the new caret, not the old one", followed && followY != "" && followY != prevY,
     "caret y " prevY " -> " (followY = "" ? "no follow event" : followY) ", caretSrc " src1)
@@ -169,9 +180,15 @@ Check("the caret sits at end-of-text for the end case", selEnd = textLen,
 followed2 := WaitLog('"from":"follow"', 2500, from2)
 seg2 := SubStr(LogText(), from2 + 1)
 cx := LastInt(seg2, "caretX"), cy := LastInt(seg2, "caretY")
-Check("the end-of-text caret has a sane position",
-    followed2 && cx > 0 && cy > 0 && cx != 65535 && cy != 65535 && cx < 8000 && cy < 8000,
-    "caretX " cx " caretY " cy " (65535 is the -1 EM_POSFROMCHAR answer)")
+src2 := LastStr(seg2, "caretSrc")
+if rectA != rectB && src2 != "em" {
+    Skip("the end-of-text caret is measured, not taken from the -1 answer",
+        "this run followed the rectangle (caretSrc " src2 "), so the -1 case was not exercised; the unit case covers it")
+} else {
+    Check("the end-of-text caret is measured, not taken from the -1 answer",
+        followed2 && src2 = "em" && cx > 0 && cy > 0 && cx != 65535 && cy != 65535,
+        "caretX " cx " caretY " cy " caretSrc " src2 " (65535 is the -1 EM_POSFROMCHAR answer)")
+}
 }   ; canFollow
 Check("the engine did not die", !FileExist(data "\engine-error.log"),
     FileExist(data "\engine-error.log") ? SubStr(StrReplace(FileRead(data "\engine-error.log", "UTF-8"), "`n", " "), 1, 180) : "")

@@ -37,6 +37,7 @@ class Engine {
         this.msaaFaulted := Map()      ; exe -> 1, so a broken app is named once, not per tick
         this.followFn := ObjBindMethod(this, "FollowCaret")
         this.followTimerOn := false    ; the caret-follow timer that runs while the popup is up
+        this.caretRead := (*) => Win.CaretPos()   ; the read the follow uses; a test can stand in
         this.lastSel := -1             ; the caret index the follow last saw, to catch a moved caret
         this.showing := false          ; a show is mid-flight (see Show/Hide: callbacks can run inside)
         this.hidePending := false      ; a hide that arrived while a show was mid-flight
@@ -57,10 +58,46 @@ class Engine {
     }
 
     Log(ev) {
-        if this.cfg["logFile"] != ""
-            try FileAppend(Json.Stringify(ev, "", "") "`n", this.cfg["logFile"], "UTF-8")
+        if this.cfg["logFile"] != "" {
+            line := Json.Stringify(ev, "", "") "`n"
+            try this.LogWrite(line)
+        }
         if this.cfg["headless"]
             Engine.Stdout(Json.Stringify(ev, "", ""))
+    }
+
+    ; The journal is read while it is written - the tests poll it every 50 ms - and a FileAppend
+    ; opens the file without sharing, so an append can fail while a reader has it open, and the try
+    ; around it swallows that failure. A lost line is not cosmetic: a missing "paused" is how a
+    ; healthy engine was read as a silent one. The file is opened once, shared, and every line goes
+    ; through that handle. What is established is that an append can fail silently and be swallowed;
+    ; the exact collision that causes it is not pinned here, and this comment does not claim one.
+    LogWrite(line) {
+        h := this.LogHandle()
+        if !h {
+            try FileAppend(line, this.cfg["logFile"], "UTF-8-RAW")   ; last resort
+            return
+        }
+        buf := Buffer(StrPut(line, "UTF-8") - 1, 0)
+        StrPut(line, buf, "UTF-8")
+        DllCall("WriteFile", "Ptr", h, "Ptr", buf, "UInt", buf.Size, "UInt*", &wrote := 0, "Ptr", 0)
+    }
+
+    LogHandle() {
+        path := this.cfg["logFile"]
+        if this.HasProp("logH") && this.logH && this.HasProp("logPath") && this.logPath = path
+            return this.logH
+        if this.HasProp("logH") && this.logH
+            try DllCall("CloseHandle", "Ptr", this.logH)
+        this.logH := 0
+        ; GENERIC_WRITE, FILE_SHARE_READ|WRITE|DELETE, OPEN_ALWAYS
+        h := DllCall("CreateFileW", "Str", path, "UInt", 0x40000000, "UInt", 7,
+            "Ptr", 0, "UInt", 4, "UInt", 0, "Ptr", 0, "Ptr")
+        if (h = -1 || !h)
+            return 0
+        DllCall("SetFilePointer", "Ptr", h, "Int", 0, "Ptr", 0, "UInt", 2)   ; append at the end
+        this.logH := h, this.logPath := path
+        return h
     }
 
     ; Unbuffered write straight to the stdout handle: every event reaches the UI at once.
@@ -704,7 +741,7 @@ class Engine {
         if !this.visible || this.items.Length = 0
             return
         items := this.items, sel := this.sel
-        pos := Win.CaretPos()
+        pos := this.caretRead.Call()
         ; The thread's caret rectangle does not move for every caret move: a control that moves its
         ; own selection - a key posted to it, a programmatic edit - leaves it where it was, and a
         ; follow reading only the rectangle sits still on a caret that really moved. One EM_GETSEL
