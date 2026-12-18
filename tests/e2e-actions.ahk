@@ -63,6 +63,20 @@ WaitLog(needle, ms := 8000, from := 0) {
     }
     return false
 }
+ModsUp(ms := 1000) {
+    ; The engine journals "paused" from inside the chord's own thread, so the chord's Ctrl and Alt
+    ; can still be physically down when the next chord is synthesised - and then ^!r does not
+    ; arrive as ^!r at all. The engine waits for the same thing (Win.WaitModifiersUp) before it
+    ; sends its own keystrokes; the test needs the equivalent before it sends.
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        if !(GetKeyState("Ctrl", "P") || GetKeyState("Alt", "P") || GetKeyState("Shift", "P")
+            || GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
+            return true
+        Sleep(10)
+    }
+    return false
+}
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -95,6 +109,7 @@ Send(original)
 Send("^a")
 Sleep(200)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 answered := WaitLog('"event":"action"', 20000, from)
 Check("the hotkey is answered", answered)
@@ -106,10 +121,12 @@ errPath := data "\engine-error.log"
 Check("the engine did not die", !FileExist(errPath), FileExist(errPath) ? SubStr(StrReplace(FileRead(errPath, "UTF-8"), "`n", " "), 1, 180) : "")
 if !answered {
     from2 := StrLen(LogText())
+    ModsUp()
     Send("^!p")
     control := WaitLog('"event":"paused"', 6000, from2)
     Check("a control hotkey still reaches the engine", control, control ? "the pause chord worked, so delivery works and the action hotkey is the problem" : "no synthetic hotkey reached the engine in this session")
     if control {
+        ModsUp()
         Send("^!p")
         WaitLog('"event":"resumed"', 4000)
     }
@@ -129,6 +146,7 @@ Check("the typed original is gone from the field", !InStr(txt, original), txt)
 
 ; 2. undo puts the original back
 from := StrLen(LogText())
+ModsUp()
 Send("^!z")
 Check("undo is journalled", WaitLog('"event":"undo"', 8000, from))
 Check("undo reports it ran", InStr(SubStr(LogText(), from + 1), '"ok":1'))
@@ -144,6 +162,7 @@ Sleep(400)
 pwEdit.Focus()
 Sleep(400)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 Check("a password field is refused", WaitLog('"event":"action-refused"', 8000, from))
 Check("the refusal names the password", InStr(SubStr(LogText(), from + 1), '"reason":"password"'))
@@ -156,6 +175,7 @@ Sleep(400)
 roEdit.Focus()
 Sleep(400)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 refused := WaitLog('"event":"action-refused"', 8000, from)
 ; Which of the two it was when nothing is refused: the press never reached the engine, or it
@@ -174,16 +194,41 @@ ro.Destroy()
 WinActivate("ahk_exe notepad.exe")   ; the pause hotkey is pressed while working, not on the popup
 Sleep(300)
 from := StrLen(LogText())
+ModsUp()
 Send("^!p")
 Check("the engine paused", WaitLog('"event":"paused"', 8000, from))
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
-Check("a paused engine refuses the action", WaitLog('"event":"action-refused"', 6000, from))
+refused := WaitLog('"event":"action-refused"', 6000, from)
+Check("a paused engine refuses the action", refused)
 Check("the refusal names the reason", InStr(SubStr(LogText(), from + 1), '"reason":"paused"'))
-from := StrLen(LogText())
-Send("^!p")
-WaitLog('"event":"resumed"', 4000, from)
+if !refused {
+    ; A paused engine is meant to refuse, never to go quiet. When it does go quiet, say which of
+    ; the two it was: the engine died, or it stopped hearing chords. Resume and press the same
+    ; chord once more to tell them apart.
+    Check("the engine was still running while paused", ProcessExist(enginePid) != 0)
+    fromR := StrLen(LogText())
+    ModsUp()
+    Send("^!p")
+    resumed := WaitLog('"event":"resumed"', 4000, fromR)
+    fromP := StrLen(LogText())
+    ModsUp()
+    Send("^!r")
+    heard := WaitLog('"event":"action-press"', 4000, fromP)
+    Check("the engine hears a chord again after the pause", resumed && heard,
+        "resumed " (resumed ? "yes" : "no") ", press heard " (heard ? "yes" : "no"))
+} else {
+    from := StrLen(LogText())
+    ModsUp()
+    Send("^!p")
+    WaitLog('"event":"resumed"', 4000, from)
+}
 
+; A crash after the early "engine did not die" check was invisible: the journal just stopped.
+errLate := data "\engine-error.log"
+Check("the engine did not die by the end", !FileExist(errLate),
+    FileExist(errLate) ? SubStr(StrReplace(FileRead(errLate, "UTF-8"), "`n", " "), 1, 200) : "")
 try ProcessClose(enginePid)
 FileAppend("failed=" failed "`n", resPath, "UTF-8")
 try ProcessClose("notepad.exe")

@@ -672,7 +672,7 @@ class Engine {
     ; actually moved. Stops when the popup hides.
     static FollowMs := 150
     FollowCaret() {
-        if !this.visible {
+        if this.paused || !this.visible {
             SetTimer(this.followFn, 0)
             this.followTimerOn := false
             return
@@ -809,6 +809,18 @@ class Engine {
         ; Journalled before anything else runs. The log write is the record that the user has a way
         ; back: if the popup work below ever blocks or throws, the pause must still be visible.
         this.Log(Map("event", this.paused ? "paused" : "resumed"))
+        ; What a pause means, stated here because it is a promise to the person using it: pausing
+        ; does not turn the action hotkeys off. They stay registered and pressing one is refused
+        ; with a line - "reason":"paused" - because silence is the one answer a person cannot read:
+        ; they cannot tell "it is paused" from "it is broken and ignoring me".
+        ; Nothing is re-registered here on purpose: turning the hotkeys off and on again from
+        ; inside this callback left them deaf in testing, which is the very silence this promise
+        ; rules out. What pause does stop is the popup's own work - the caret-follow timer and the
+        ; window - so a paused engine runs no timers of its own while it waits for a refusal.
+        if this.paused && this.followTimerOn {
+            SetTimer(this.followFn, 0)
+            this.followTimerOn := false
+        }
         this.Reset()
     }
 

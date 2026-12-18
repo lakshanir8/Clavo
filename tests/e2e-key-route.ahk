@@ -68,6 +68,20 @@ WaitLog(needle, ms := 8000, from := 0) {
 LogSince(from) => SubStr(LogText(), from + 1)
 ; The same, flattened and short, for a failure bracket only. Never assert on this.
 Since(from) => SubStr(StrReplace(LogSince(from), "`n", " | "), 1, 240)
+ModsUp(ms := 1000) {
+    ; The engine journals "paused" from inside the chord's own thread, so the chord's Ctrl and Alt
+    ; can still be physically down when the next chord is synthesised - and then ^!r does not
+    ; arrive as ^!r at all. The engine waits for the same thing (Win.WaitModifiersUp) before it
+    ; sends its own keystrokes; the test needs the equivalent before it sends.
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        if !(GetKeyState("Ctrl", "P") || GetKeyState("Alt", "P") || GetKeyState("Shift", "P")
+            || GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
+            return true
+        Sleep(10)
+    }
+    return false
+}
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -132,6 +146,7 @@ Check("A: the key is stored protected", eng["stored"] > 0 && FileExist(eng["data
 Check("A: the engine starts", WaitLog('"event":"ready"', 10000))
 SetField(original)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 okA := WaitLog('"event":"action","', 25000, from)
 Check("A: the action completed over the key route", okA, okA ? "" : Since(from))
@@ -150,6 +165,7 @@ eng := StartEngine("bad", goodBase, key "-wrong")
 Check("B: the engine starts", WaitLog('"event":"ready"', 10000))
 SetField(original)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 okB := WaitLog('"event":"action-error"', 25000, from)
 Check("B: a wrong key is reported, not swallowed", okB, okB ? "" : Since(from))
@@ -165,6 +181,7 @@ eng := StartEngine("dead", deadBase, key)
 Check("C: the engine starts", WaitLog('"event":"ready"', 10000))
 SetField(original)
 from := StrLen(LogText())
+ModsUp()
 Send("^!r")
 okC := WaitLog('"event":"action-error"', 25000, from)
 Check("C: a dead endpoint is reported", okC, okC ? "" : Since(from))

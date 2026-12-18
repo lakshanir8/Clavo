@@ -38,6 +38,20 @@ Check(name, cond, extra := "") {
         failed++
     FileAppend(line "`n", resPath, "UTF-8")
 }
+ModsUp(ms := 1000) {
+    ; The engine journals "paused" from inside the chord's own thread, so the chord's Ctrl and Alt
+    ; can still be physically down when the next chord is synthesised - and then ^!r does not
+    ; arrive as ^!r at all. The engine waits for the same thing (Win.WaitModifiersUp) before it
+    ; sends its own keystrokes; the test needs the equivalent before it sends.
+    t := A_TickCount
+    while A_TickCount - t < ms {
+        if !(GetKeyState("Ctrl", "P") || GetKeyState("Alt", "P") || GetKeyState("Shift", "P")
+            || GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
+            return true
+        Sleep(10)
+    }
+    return false
+}
 LogText() {
     global logf
     static last := ""
@@ -105,8 +119,10 @@ Check("no fatal log was written", !FileExist(data "\engine-error.log"), FileExis
 
 ; Still serving: the pause hotkey answers after the fault.
 from := StrLen(LogText())
+ModsUp()
 Send("^!p")
 Check("the engine still serves a hotkey after the fault", WaitLog('"event":"paused"', 6000, from))
+ModsUp()
 Send("^!p")
 WaitLog('"event":"resumed"', 4000, from)
 g.Destroy()
