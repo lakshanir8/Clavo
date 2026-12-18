@@ -204,6 +204,17 @@ Check("a caret the rectangle missed is followed from the control",
     InStr(emLog, '"event":"caret"') && InStr(emLog, '"caretSrc":"em"'), SubStr(emLog, 1, 160))
 Check("the followed position is the control's, not the stale rectangle",
     !InStr(emLog, '"caretY":200') && !InStr(emLog, '"caretX":100'), SubStr(emLog, 1, 160))
+; The next tick reads the same stale rectangle. It must not be taken as a move back: one caret
+; move, one committed position, and the popup does not end up where it started.
+n1 := StrSplit(emLog, '"event":"caret"').Length - 1
+enQ.Reposition(true)
+emLog2 := FileRead(dir "\em.log", "UTF-8")
+n2 := StrSplit(emLog2, '"event":"caret"').Length - 1
+; No new caret line at all: the tick that read the stale rectangle wrote a caret-skip instead,
+; which is the proof it refused to move the popup back.
+Check("a stale rectangle does not overwrite a measured position",
+    n2 = n1 && !InStr(SubStr(emLog2, StrLen(emLog) + 1), '"event":"caret"'),
+    "caret lines " n1 " -> " n2 ", tail " SubStr(emLog2, StrLen(emLog) + 1, 120))
 try gq.Destroy()
 
 ; --- the crash that CI caught, pinned -----------------------------------------

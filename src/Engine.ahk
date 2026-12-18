@@ -38,6 +38,7 @@ class Engine {
         this.followFn := ObjBindMethod(this, "FollowCaret")
         this.followTimerOn := false    ; the caret-follow timer that runs while the popup is up
         this.caretRead := (*) => Win.CaretPos()   ; the read the follow uses; a test can stand in
+        this.lastSrc := ""             ; which read produced the committed position
         this.lastSel := -1             ; the caret index the follow last saw, to catch a moved caret
         this.showing := false          ; a show is mid-flight (see Show/Hide: callbacks can run inside)
         this.hidePending := false      ; a hide that arrived while a show was mid-flight
@@ -750,6 +751,13 @@ class Engine {
         sel2 := Win.CaretSel(this.focusHwnd)
         idx := sel2 = "" ? "" : (sel2 >> 16) & 0xFFFF
         moved := !this.lastPos.Has("x") || pos["x"] != this.lastPos["x"] || pos["y"] != this.lastPos["y"]
+        ; A position the control measured is the newer truth, and the rectangle can stay where it
+        ; was while the control moved its caret. So after an em commit the next tick would read the
+        ; stale rectangle, call it a move, and drag the popup back to where it started - two
+        ; positions for one caret, ending on the wrong one. While the selection has not changed
+        ; since that commit, a contradicting rectangle is stale and is not a move.
+        if moved && pos["src"] != "em" && this.lastSrc = "em" && sel2 != "" && sel2 = this.lastSel
+            moved := false
         if guarded && !moved && sel2 != "" && sel2 != this.lastSel {
             p2 := Win.ControlCaretPos(this.focusHwnd, idx, pos.Has("h") ? pos["h"] : 0)
             if IsObject(p2) && (p2["x"] != pos["x"] || p2["y"] != pos["y"])
@@ -775,6 +783,7 @@ class Engine {
             return
         }
         this.lastPos := pos
+        this.lastSrc := pos["src"]
         tRender := A_TickCount
         try this.ui.Render(items, sel, pos["x"], pos["y"])
         catch as e
