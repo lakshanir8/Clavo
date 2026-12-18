@@ -57,15 +57,17 @@ Crash(e, mode) {
     ExitApp(3)
 }
 
-Check(name, cond) {
+; extra is written only on failure: what was actually seen, so a red run says why without a rerun.
+Check(name, cond, extra := "") {
     global H_Passed, H_Failed, H_Group
+    line := (cond ? "PASS " : "FAIL ") name (extra != "" ? "  [" extra "]" : "")
     if cond
         H_Passed++
     else {
         H_Failed++
-        Say("FAIL " name "   (in " H_Group ")")
+        Say("FAIL " name "   (in " H_Group ")" (extra != "" ? "  [" extra "]" : ""))
     }
-    Note((cond ? "PASS " : "FAIL ") name)
+    Note(line)
 }
 
 Throws(fn) {

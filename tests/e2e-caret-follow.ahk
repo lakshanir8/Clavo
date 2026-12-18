@@ -62,6 +62,17 @@ LastStage() {
             out := line
     return out = "" ? "no presenter-trace line" : out
 }
+; The OS caret rectangle for the foreground thread: the same read the engine does, so the test can
+; say whether the rectangle moved when the selection did.
+CaretRect() {
+    info := Buffer(24 + 6 * A_PtrSize, 0)
+    NumPut("UInt", 24 + 6 * A_PtrSize, info, 0)
+    if !DllCall("GetGUIThreadInfo", "UInt", 0, "Ptr", info)
+        return "no gti"
+    l := NumGet(info, 8 + 6 * A_PtrSize, "Int"), t := NumGet(info, 8 + 6 * A_PtrSize + 4, "Int")
+    r := NumGet(info, 8 + 6 * A_PtrSize + 8, "Int"), b := NumGet(info, 8 + 6 * A_PtrSize + 12, "Int")
+    return l "," t "," r "," b
+}
 LastStr(s, key) {
     out := "", pos := 1
     while RegExMatch(s, '"' key '":"([^"]*)"', &m, pos) {
@@ -109,44 +120,58 @@ showSrc := LastStr(LogText(), "caretSrc")
 canFollow := showSrc = "gti" || showSrc = "caretgetpos"
 Check("the engine has a caret it can follow", canFollow,
     "caretSrc " showSrc " on the show line" (canFollow ? "" : ": the popup sits at a fallback position, not a caret; the two follow checks are not run in this session"))
+; Focusing an Edit selects all of its text, so the caret starts at the end of the field. Collapse
+; the selection to the start first: the case below is about a caret that really moves, and a
+; selection that only collapses leaves the caret where it was.
+SendMessage(0x00B1, 0, 0, "Edit1", "clavo-caret-follow")        ; EM_SETSEL 0,0
+Sleep(500)
 selBefore := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF     ; EM_GETSEL: start
 from := StrLen(LogText())
 if canFollow {
+; Case 1: the app moves its own caret with a posted key, the way a programmatic edit or an
+; autocomplete moves one. On some layers the OS caret rectangle stays where it was while the
+; selection moves, and then a follow that reads only the rectangle sees nothing; the engine asks
+; the control itself in that case (EM_GETSEL + EM_POSFROMCHAR), and that is what this asserts.
+rectA := CaretRect()
+prevY := LastInt(LogText(), "caretY")        ; where the popup was before this key
 driver := "posted VK_DOWN"
 PostMessage(0x0100, 0x28, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYDOWN
 PostMessage(0x0101, 0x28, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYUP
-Sleep(250)
+Sleep(400)
 selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF
-if selAfter = selBefore {
-    driver := "ControlSend"
-    try ControlSend("{Down}", "clavo-caret-follow", "Edit1")
-    Sleep(250)
-    selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF
-}
+rectB := CaretRect()
 Check("the caret moved in the field", selAfter != selBefore,
     "selection start " selBefore " -> " selAfter ", driver " driver)
-
-; A posted key moves the selection in the control, but wine does not update the caret rectangle the
-; engine reads from it, so the follow cannot see it there. If no follow arrives, try real injected
-; input to the control as well, and name whichever driver the follow came from.
-followed := WaitLog('"from":"follow"', 1500, from)
-if !followed {
-    ; The second driver makes the app itself move the caret: insert a line break at it, the way an
-    ; editor or an autocomplete would. Nothing of ours goes through the keyboard at all.
-    driver := "EM_REPLACESEL"
-    nl := "`n"
-    SendMessage(0x00C2, 1, StrPtr(nl), "Edit1", "clavo-caret-follow")     ; EM_REPLACESEL, undoable
-    Sleep(300)
-    selAfter2 := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF
-    Check("the second driver moved the caret too", selAfter2 != selAfter, "selection start " selAfter " -> " selAfter2)
-    followed := WaitLog('"from":"follow"', 5000, from)
-}
+followed := WaitLog('"from":"follow"', 2500, from)
 seg := SubStr(LogText(), from + 1)
-Check("the popup followed the caret", followed,
-    followed ? "driver " driver : "no follow event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved") ", caretSrc " showSrc)
+src1 := LastStr(seg, "caretSrc")
+Check("the popup followed a caret the OS rectangle did not report", followed,
+    "selection " selBefore " -> " selAfter ", OS caret rect " rectA " -> " rectB
+    " (" (rectA = rectB ? "static" : "moved") "), driver " driver ", caretSrc " src1)
+Check("a caret the rectangle missed was measured from the control",
+    followed && (rectA != rectB || src1 = "em"),
+    "rect " (rectA = rectB ? "static" : "moved") ", caretSrc " src1)
 followY := LastInt(seg, "caretY")
-Check("it followed to the new caret, not the old one", followed && followY != "" && followY != showY,
-    "caret y " showY " -> " (followY = "" ? "no follow event" : followY))
+Check("it followed to the new caret, not the old one", followed && followY != "" && followY != prevY,
+    "caret y " prevY " -> " (followY = "" ? "no follow event" : followY) ", caretSrc " src1)
+
+; Case 2: the caret is at end-of-text, where EM_POSFROMCHAR answers -1 for the caret index itself.
+; The position must be measured rather than taken from that answer: -1 would arrive here as 65535.
+from2 := StrLen(LogText())
+PostMessage(0x0100, 0x23, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYDOWN VK_END
+PostMessage(0x0101, 0x23, 0, "Edit1", "clavo-caret-follow")     ; WM_KEYUP
+Sleep(400)
+selEnd := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-follow") & 0xFFFF
+textLen := SendMessage(0x000E, 0, 0, "Edit1", "clavo-caret-follow")   ; WM_GETTEXTLENGTH: the
+; control counts CRLF, AHK's Value does not, so the control answers this one
+Check("the caret sits at end-of-text for the end case", selEnd = textLen,
+    "selection " selEnd ", text length " textLen)
+followed2 := WaitLog('"from":"follow"', 2500, from2)
+seg2 := SubStr(LogText(), from2 + 1)
+cx := LastInt(seg2, "caretX"), cy := LastInt(seg2, "caretY")
+Check("the end-of-text caret has a sane position",
+    followed2 && cx > 0 && cy > 0 && cx != 65535 && cy != 65535 && cx < 8000 && cy < 8000,
+    "caretX " cx " caretY " cy " (65535 is the -1 EM_POSFROMCHAR answer)")
 }   ; canFollow
 Check("the engine did not die", !FileExist(data "\engine-error.log"),
     FileExist(data "\engine-error.log") ? SubStr(StrReplace(FileRead(data "\engine-error.log", "UTF-8"), "`n", " "), 1, 180) : "")

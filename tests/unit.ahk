@@ -279,6 +279,36 @@ Check("ai join adds a space", AiGhost.JoinTyped("moved to", "next Friday") = " n
 Check("ai join keeps existing space", AiGhost.JoinTyped("moved to ", "next Friday") = "next Friday")
 Check("ai join no space before punctuation", AiGhost.JoinTyped("moved to", ", next Friday") = ", next Friday")
 
+; --- the caret a control reports when the OS caret rectangle misses it --------------------
+; The follow reads the thread's caret rectangle, which does not move for every caret move. The
+; control itself is asked in that case, so the measurement is tested on its own here: a plain Edit
+; whose caret is moved programmatically, including to end-of-text where EM_POSFROMCHAR answers -1.
+gu := Gui("+AlwaysOnTop", "clavo-caret-unit")
+gu.AddEdit("w420 h100 Multi", "first line`nsecond line")
+gu.Show("w440 h130")
+WinActivate("clavo-caret-unit")
+Sleep(400)
+gu["Edit1"].Focus()
+Sleep(400)
+eh := gu["Edit1"].Hwnd
+Check("EM_GETSEL is read for a plain Edit", Win.CaretSel(eh) != "")
+Check("a control that is not an Edit is not measured", Win.CaretSel(gu.Hwnd) = "")
+SendMessage(0x00B1, 0, 0, eh)                 ; EM_SETSEL 0,0: the caret at the start
+Sleep(150)
+p0 := Win.ControlCaretPos(eh, 0, 13)
+Check("the caret at the start of the text is measured", IsObject(p0) && p0["x"] > 0 && p0["y"] > 0,
+    IsObject(p0) ? p0["x"] "," p0["y"] : "not measured")
+elen := SendMessage(0x000E, 0, 0, eh)          ; WM_GETTEXTLENGTH
+SendMessage(0x00B1, elen, elen, eh)            ; EM_SETSEL at end-of-text
+Sleep(150)
+pEnd := Win.ControlCaretPos(eh, elen, 13)
+Check("the end-of-text caret is measured, not the -1 EM_POSFROMCHAR answer",
+    IsObject(pEnd) && pEnd["x"] > 0 && pEnd["y"] > 0 && pEnd["x"] != 65535 && pEnd["y"] != 65535,
+    IsObject(pEnd) ? pEnd["x"] "," pEnd["y"] : "not measured")
+Check("the end-of-text caret is to the right of the start", IsObject(p0) && IsObject(pEnd) && pEnd["x"] > p0["x"],
+    IsObject(p0) && IsObject(pEnd) ? p0["x"] " -> " pEnd["x"] : "")
+try gu.Destroy()
+
 try DirDelete(dir, 1)
 try DirDelete(dirM, 1)
 try DirDelete(dirB, 1)

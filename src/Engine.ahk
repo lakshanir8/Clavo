@@ -37,6 +37,7 @@ class Engine {
         this.msaaFaulted := Map()      ; exe -> 1, so a broken app is named once, not per tick
         this.followFn := ObjBindMethod(this, "FollowCaret")
         this.followTimerOn := false    ; the caret-follow timer that runs while the popup is up
+        this.lastSel := -1             ; the caret index the follow last saw, to catch a moved caret
         this.showing := false          ; a show is mid-flight (see Show/Hide: callbacks can run inside)
         this.hidePending := false      ; a hide that arrived while a show was mid-flight
         this.reshowPending := false, this.reshowQ := ""
@@ -704,6 +705,21 @@ class Engine {
             return
         items := this.items, sel := this.sel
         pos := Win.CaretPos()
+        ; The thread's caret rectangle does not move for every caret move: a control that moves its
+        ; own selection - a key posted to it, a programmatic edit - leaves it where it was, and a
+        ; follow reading only the rectangle sits still on a caret that really moved. One EM_GETSEL
+        ; per tick is cheap; only a selection that changed pays for the position measurement, and
+        ; the measured position is exact, not a fallback.
+        sel2 := Win.CaretSel(this.focusHwnd)
+        idx := sel2 = "" ? "" : (sel2 >> 16) & 0xFFFF
+        moved := !this.lastPos.Has("x") || pos["x"] != this.lastPos["x"] || pos["y"] != this.lastPos["y"]
+        if guarded && !moved && sel2 != "" && sel2 != this.lastSel {
+            p2 := Win.ControlCaretPos(this.focusHwnd, idx, pos.Has("h") ? pos["h"] : 0)
+            if IsObject(p2) && (p2["x"] != pos["x"] || p2["y"] != pos["y"])
+                pos := p2, moved := true
+        }
+        if sel2 != ""
+            this.lastSel := sel2
         ; A read that found no caret ("none"), or that fell back to the focused control's corner
         ; ("focus"), is not a caret position: keep the popup where it is rather than move it
         ; somewhere wrong. The follow timer insists on this; the 50 ms reposition after a show
@@ -712,11 +728,11 @@ class Engine {
         ; run came to blame the follow timer for a session with no caret, so each reason is written
         ; once and then left alone - once per distinct reason, not once per tick, so a long session
         ; cannot flood the journal.
-        if guarded && pos["src"] != "gti" && pos["src"] != "caretgetpos" {
+        if guarded && pos["src"] != "gti" && pos["src"] != "caretgetpos" && pos["src"] != "em" {
             this.SkipCaret("src:" pos["src"], pos)
             return
         }
-        if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"] {
+        if !moved {
             if guarded
                 this.SkipCaret("same:" pos["src"], pos)
             return
