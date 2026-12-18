@@ -43,6 +43,26 @@ en.StopFocusWatch()
 en.RegisterActionHotkeys()
 Check("action hotkeys register without error", true)
 
+; --- a hide that lands inside a show ---------------------------------------------
+; Run 77 died with "Invalid index" at Engine.ahk:597: Show read this.items[1] for its intent
+; line, and between that and its own show line a Hide emptied the array, so the second read hit
+; index 1 of nothing. A timer or an input-hook callback can run inside the presenter, so this is
+; reachable from ordinary typing, not a corner. The fake presenter below hides from inside Render,
+; which is exactly that window, and needs no race to reproduce it.
+fakeUi := { Render: (*) => 0, Hide: (*) => 0, query: "", ghost: "", rect: 0 }
+enHide := Engine(nstore, cfg, fakeUi)
+enHide.settingsPath := dir "\settings.json"
+enHide.dataDir := dir
+enHide.items := [Map("id", "deploy", "text", "npm run deploy -- --prod")]
+enHide.sel := 1
+fakeUi.Render := (*) => (enHide.Hide(), 0)      ; a hide arriving while the presenter is drawing
+enHide.Show("depl")
+Check("a hide inside a show does not kill the engine", true)
+Check("the show still journalled its intent and its show line",
+    InStr(FileRead(logPath, "UTF-8"), '"event":"show-intent","query":"depl"') && InStr(FileRead(logPath, "UTF-8"), '"event":"show","query":"depl"'))
+Check("the hide that landed mid-show is applied after it", !enHide.visible && enHide.items.Length = 0)
+Check("the hide is journalled once, not dropped", InStr(FileRead(logPath, "UTF-8"), '"event":"hide"'))
+
 ; --- model-status through the engine -------------------------------------------
 en.Command('{"cmd":"model-status"}')
 ev := FileRead(logPath, "UTF-8")

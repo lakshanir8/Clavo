@@ -37,6 +37,10 @@ class Engine {
         this.msaaFaulted := Map()      ; exe -> 1, so a broken app is named once, not per tick
         this.followFn := ObjBindMethod(this, "FollowCaret")
         this.followTimerOn := false    ; the caret-follow timer that runs while the popup is up
+        this.showing := false          ; a show is mid-flight (see Show/Hide: callbacks can run inside)
+        this.hidePending := false      ; a hide that arrived while a show was mid-flight
+        this.reshowPending := false, this.reshowQ := ""
+        this.epoch := 0                ; bumped by Reset, so a slow focus read can tell it went stale
     }
 
     ; AI ghost mode: ghost focus mode fed by a local model instead of notes.
@@ -95,6 +99,7 @@ class Engine {
     }
 
     Reset() {
+        this.epoch++                 ; a focus read that started before this is now stale
         this.chars := []
         this.dismissed := false
         if this.ai && !IsObject(this.act)   ; a keystroke does not cancel an action the user asked for
@@ -141,7 +146,13 @@ class Engine {
     PollFocus() {
         if this.paused || this.busy
             return
+        ; Detect can take a few hundred milliseconds (it starts the MSAA probe), and a keystroke
+        ; can arrive and reset the engine while it runs. If that happened, this detection describes
+        ; a moment that is gone: leave the popup alone rather than hide a fresh one.
+        ep := this.epoch
         det := Focus.Detect()
+        if this.epoch != ep
+            return
         id := det ? det["hwnd"] : 0
         if id = this.focusHwnd
             return
@@ -581,6 +592,39 @@ class Engine {
     }
 
     Show(q) {
+        ; A timer or an input-hook callback can run inside the presenter (a stdout write, a
+        ; SendMessage to the shell, anything that pumps), and that callback can hide the popup or
+        ; ask for a new show. Run 77 died here: the intent line read this.items[1], a hide emptied
+        ; the list while the presenter drew, and the show line read index 1 of nothing. So this
+        ; works on locals taken once, a hide that lands mid-show is applied at the end instead of
+        ; pulling the list out from under it, and a show that lands mid-show runs after this one.
+        if this.items.Length = 0
+            return
+        if this.showing {
+            this.reshowPending := true, this.reshowQ := q
+            return
+        }
+        items := this.items
+        sel := this.sel
+        this.showing := true
+        try {
+            this.ShowNow(q, items, sel)
+        } finally {
+            this.showing := false
+            if this.hidePending {
+                this.hidePending := false
+                this.Hide()
+            } else if this.reshowPending {
+                this.reshowPending := false
+                q2 := this.reshowQ
+                this.reshowQ := ""
+                this.Show(q2)
+            }
+        }
+    }
+
+    ; The body of Show, on the items and selection it was given. Never reads this.items again.
+    ShowNow(q, items, sel) {
         pos := Win.CaretPos()
         this.visible := true
         if this.ui.HasOwnProp("query")
@@ -592,9 +636,9 @@ class Engine {
         ; with it: no timers, no hook callbacks, no further log lines. That is exactly how a run
         ; can sit with one "ready" line and no "show" even though the store matched, so the
         ; decision to show is recorded before anything that can block.
-        this.Log(Map("event", "show-intent", "query", q, "top", this.items[1]["id"], "count", this.items.Length,
+        this.Log(Map("event", "show-intent", "query", q, "top", items[1]["id"], "count", items.Length,
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"]))
-        this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
+        this.ui.Render(items, sel, pos["x"], pos["y"])
         SetTimer(this.repos, -50)
         ; The reposition above only covers a caret that moves within 50 ms of the keystroke. A caret
         ; the app moves later - an arrow key inside a multi-line field, a re-wrap, an autocomplete -
@@ -604,7 +648,7 @@ class Engine {
             SetTimer(this.followFn, Engine.FollowMs)
             this.followTimerOn := true
         }
-        ev := Map("event", "show", "query", q, "selected", this.sel, "top", this.items[1]["id"], "count", this.items.Length,
+        ev := Map("event", "show", "query", q, "selected", sel, "top", items[1]["id"], "count", items.Length,
             "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"])
         if q = ""
             ev["browse"] := 1
@@ -639,6 +683,7 @@ class Engine {
     Reposition(guarded := false) {
         if !this.visible || this.items.Length = 0
             return
+        items := this.items, sel := this.sel
         pos := Win.CaretPos()
         ; A read that found no caret ("none"), or that fell back to the focused control's corner
         ; ("focus"), is not a caret position: keep the popup where it is rather than move it
@@ -649,7 +694,7 @@ class Engine {
         if this.lastPos.Has("x") && pos["x"] = this.lastPos["x"] && pos["y"] = this.lastPos["y"]
             return
         this.lastPos := pos
-        this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
+        this.ui.Render(items, sel, pos["x"], pos["y"])
         ev := Map("event", "caret", "caretX", pos["x"], "caretY", pos["y"], "caretSrc", pos["src"],
             "from", guarded ? "follow" : "show")
         if this.ui.HasOwnProp("rect") && IsObject(this.ui.rect) {
@@ -660,6 +705,10 @@ class Engine {
     }
 
     Hide() {
+        if this.showing {          ; let the show finish, then hide: see the note on Show
+            this.hidePending := true
+            return
+        }
         this.aiGhostText := ""
         if this.ui.HasOwnProp("ghost")
             this.ui.ghost := ""
@@ -680,12 +729,16 @@ class Engine {
     Move(d) {
         if !this.visible || this.items.Length = 0
             return
-        n := this.items.Length
+        items := this.items
+        n := items.Length
         this.sel := Mod(this.sel - 1 + d + n, n) + 1
+        sel := this.sel
         pos := Win.CaretPos()
         this.SyncGhost()
-        this.ui.Render(this.items, this.sel, pos["x"], pos["y"])
-        this.Log(Map("event", "select", "selected", this.sel, "id", this.items[this.sel]["id"]))
+        this.ui.Render(items, sel, pos["x"], pos["y"])
+        ; The render can run a callback that hides the popup; the selection was taken above, so the
+        ; line below describes what was drawn rather than whatever is there now.
+        this.Log(Map("event", "select", "selected", sel, "id", sel <= items.Length ? items[sel]["id"] : ""))
     }
 
     SelectIndex(i) {
