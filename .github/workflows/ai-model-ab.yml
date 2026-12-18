@@ -9,6 +9,13 @@ on:
       - 'bench/**'
       - '.github/workflows/ai-model-ab.yml'
 
+# One run per branch: a push that supersedes another cancels the older run instead of paying for
+# both. The group carries this workflow's own name as well as the ref, so a run here can never
+# cancel a run on another branch, and never a run of another workflow (each has its own name).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ab:
     runs-on: windows-latest
