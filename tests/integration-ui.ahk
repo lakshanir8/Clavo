@@ -107,28 +107,39 @@ Sleep(3500)
 Send("{Esc}")
 Check("esc hides popup", WaitLog('"event":"hide"', 4000))
 
-; 4. the popup follows the caret when it moves long after the show.
-; The engine hides on most keys, but a caret can move with no keystroke of ours: the app can move
-; it itself. ControlSend posts the key straight to the control so the engine's hotkeys never see
-; it, and the window move is the fallback that moves the caret's screen position the same way.
-; Either way the test decides when the caret moves, waits for the follow, then checks where the
-; popup ended up - no race on a 50 ms window.
-Send("^a{Delete}")
+; 4. the popup follows the caret when the app moves it after the show.
+; Notepad on Windows 11 does not expose an addressable edit control: on the runner ControlSend
+; could not find one, this fell back to moving the window, and moving the window leaves the caret
+; at the same client position, so the engine had nothing new to follow. A plain Win32 Edit of our
+; own can be addressed, so the driver is that field: focus it, let the popup show, post the key
+; straight to the control (the engine's hotkeys never see it, and unlike ControlSend a posted key
+; needs no focus and cannot block on another thread), prove the caret really moved, then wait for
+; the follow. The proof comes first so a run that never moved the caret says that, instead of
+; printing an empty arrow.
+g := Gui("+AlwaysOnTop", "clavo-caret-move")
+g.AddEdit("w420 h100 Multi", "first line`nsecond line")
+g.Show("w440 h130")
+WinActivate("clavo-caret-move")
 Sleep(400)
-Send("first line{Enter}depl")
-Check("popup shows before the caret move", WaitLog('"event":"show"', 8000))
+g["Edit1"].Focus()
+Sleep(900)
+Check("popup shows for the test field", WaitLog('"event":"show"', 8000))
 Sleep(1200)                        ; well past the reposition that follows a show
 beforeY := LastInt(LogText(), "caretY")
 slFrom := FileExist(shellLog) ? StrLen(FileRead(shellLog, "UTF-8")) : 0
-driver := "ControlSend"
-try ControlSend("{Down}", "ahk_exe notepad.exe", "RichEditD2DPT1")
-catch {
-    try ControlSend("{Down}", "ahk_exe notepad.exe", "Edit1")
-    catch {
-        driver := "window move"
-        WinMove(60, 140, 720, 420, "ahk_exe notepad.exe")
-    }
+selBefore := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF    ; EM_GETSEL: start
+driver := "posted VK_DOWN"
+PostMessage(0x0100, 0x28, 0, "Edit1", "clavo-caret-move")     ; WM_KEYDOWN
+PostMessage(0x0101, 0x28, 0, "Edit1", "clavo-caret-move")     ; WM_KEYUP
+Sleep(250)
+selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF
+if selAfter = selBefore {
+    driver := "ControlSend"
+    try ControlSend("{Down}", "clavo-caret-move", "Edit1")
+    Sleep(250)
+    selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF
 }
+Check("the caret moved in the field", selAfter != selBefore, "selection start " selBefore " -> " selAfter ", driver " driver)
 movedLine := ""
 t := A_TickCount
 while A_TickCount - t < 5000 {
@@ -144,12 +155,13 @@ while A_TickCount - t < 5000 {
         break
     Sleep(100)
 }
-Check("the popup followed a caret move made after the show", movedLine != "", "driver: " driver)
+Check("the popup followed a caret move made after the show", movedLine != "",
+    movedLine != "" ? "driver " driver : "no moved event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved"))
 newY := NumField(movedLine, "caret_y")
 Check("the followed popup sits at the new caret",
     movedLine != "" && NumField(movedLine, "x") = NumField(movedLine, "caret_x")
         && NumField(movedLine, "y") = NumField(movedLine, "caret_y") && newY != beforeY,
-    "driver: " driver ", caret y " beforeY " -> " newY)
+    "driver " driver ", caret y " beforeY " -> " (newY = "" ? "no moved event" : newY))
 Send("{Esc}")
 Sleep(300)
 
