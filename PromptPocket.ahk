@@ -141,8 +141,26 @@ ih.NotifyNonText := true
 ih.KeyOpt("{All}", "N")
 ih.OnChar := (h, c) => eng.OnChar(c)
 ih.OnKeyDown := OnKey
-ih.OnEnd := (*) => ih.Start()
+; The hook can end, and OnEnd restarts it, so there is a gap between the two. A chord that arrives
+; in that gap is lost before any of the engine's gates can see it, and until now nothing recorded
+; the gap at all. Both ends of it are journalled: a run that goes quiet can then say whether the
+; hook was down in that window instead of leaving it to guesswork.
+ih.OnEnd := (h, *) => RestartHook(h)
 ih.Start()
+eng.Log(Map("event", "hook-start", "after", "startup"))
+
+RestartHook(h) {
+    global ih, eng
+    reason := ""
+    try reason := String(h.EndReason)
+    catch
+        reason := "unknown"
+    eng.Log(Map("event", "hook-end", "reason", reason))
+    try ih.Start()
+    catch as e
+        return eng.Log(Map("event", "hook-start", "after", "failed", "error", e.Message))
+    eng.Log(Map("event", "hook-start", "after", "restart"))
+}
 
 ChordDown(ch) {
     if ch["ctrl"] != (GetKeyState("Ctrl") ? true : false)

@@ -133,14 +133,33 @@ PostMessage(0x0100, 0x28, 0, "Edit1", "clavo-caret-move")     ; WM_KEYDOWN
 PostMessage(0x0101, 0x28, 0, "Edit1", "clavo-caret-move")     ; WM_KEYUP
 Sleep(250)
 selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF
-if selAfter = selBefore {
-    driver := "ControlSend"
-    try ControlSend("{Down}", "clavo-caret-move", "Edit1")
-    Sleep(250)
-    selAfter := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF
-}
 Check("the caret moved in the field", selAfter != selBefore, "selection start " selBefore " -> " selAfter ", driver " driver)
+; A posted key moves the selection in the control but does not always move the caret rectangle the
+; engine reads, so if no follow arrives the app itself moves the caret: a line break inserted at it,
+; the way an editor or an autocomplete would, with nothing of ours going through the keyboard.
 movedLine := ""
+t := A_TickCount
+while A_TickCount - t < 1500 {
+    if FileExist(shellLog) {
+        sl2 := FileRead(shellLog, "UTF-8")
+        if StrLen(sl2) > slFrom {
+            for line in StrSplit(SubStr(sl2, slFrom + 1), "`n")
+                if InStr(line, '"event":"moved"')
+                    movedLine := line
+        }
+    }
+    if movedLine != ""
+        break
+    Sleep(100)
+}
+if movedLine = "" {
+    driver := "EM_REPLACESEL"
+    nl := "`n"
+    SendMessage(0x00C2, 1, StrPtr(nl), "Edit1", "clavo-caret-move")     ; EM_REPLACESEL, undoable
+    Sleep(300)
+    selAfter2 := SendMessage(0x00B0, 0, 0, "Edit1", "clavo-caret-move") & 0xFFFF
+    Check("the second driver moved the caret too", selAfter2 != selAfter, "selection start " selAfter " -> " selAfter2)
+}
 t := A_TickCount
 while A_TickCount - t < 5000 {
     if FileExist(shellLog) {

@@ -316,6 +316,12 @@ class Engine {
     static ActionHotkeyKeys() => Map("rewrite", "actionRewrite", "expand", "actionExpand", "shorten", "actionShorten", "fill", "actionFill")
 
     RegisterActionHotkeys() {
+        ; A change to the registration set is journalled, both ends of it: turning keys off and on
+        ; leaves a window where a chord is not registered, and a run that loses a press has to be
+        ; able to see whether it landed in one.
+        if this.hotkeysRegistered.Length
+            this.Log(Map("event", "action-hotkeys-off", "count", this.hotkeysRegistered.Length,
+                "keys", Engine.JoinKeys(this.hotkeysRegistered)))
         for k in this.hotkeysRegistered
             try Hotkey(k, "Off")
         this.hotkeysRegistered := []
@@ -343,11 +349,15 @@ class Engine {
         }
         ; One line saying what was registered. Without it, "the hotkey did nothing" cannot be told
         ; apart from "the hotkey was never registered", and that ambiguity has cost a run.
-        keys := ""
-        for k in this.hotkeysRegistered
-            keys .= (keys = "" ? "" : " ") . k
         this.Log(Map("event", "action-hotkeys", "enabled", this.cfg["actionsEnabled"],
-            "count", this.hotkeysRegistered.Length, "keys", keys))
+            "count", this.hotkeysRegistered.Length, "keys", Engine.JoinKeys(this.hotkeysRegistered)))
+    }
+
+    static JoinKeys(keys) {
+        out := ""
+        for k in keys
+            out .= (out = "" ? "" : " ") . k
+        return out
     }
 
     ; Hotkey handlers. A hotkey callback is called with the hotkey's own name as its first

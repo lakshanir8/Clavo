@@ -102,6 +102,20 @@ jobs:
           if (Test-Path tests\e2e-results.txt) { Get-Content tests\e2e-results.txt }
           exit $p.ExitCode
 
+      - name: "Caret follow e2e (engine only: the popup follows a caret the app moves after the show)"
+        shell: pwsh
+        run: |
+          # Engine only, no shell and no WebView2, and placed before the actions e2e so a red
+          # actions step cannot hide it. The caret is moved in a plain Win32 Edit of the test's own
+          # - a posted key first, then a line break inserted at the caret - and the move is proved
+          # before the follow is waited for.
+          pwsh tests\run-tests.ps1 -Script tests\e2e-caret-follow.ahk -TimeoutSec 180 -Results tests\e2e-caret-follow-results.txt -Ahk "$PWD\ahk\AutoHotkey64.exe"
+          $code = $LASTEXITCODE
+          Copy-Item "$env:TEMP\pp-follow-e2e\events.log" caret-events.log -ErrorAction SilentlyContinue
+          Copy-Item "$env:TEMP\pp-follow-e2e\engine-error.log" caret-engine-error.log -ErrorAction SilentlyContinue
+          Get-Content caret-events.log -ErrorAction SilentlyContinue | Select-Object -Last 8
+          exit $code
+
       - name: "In-place actions e2e (selection, model over loopback, paste back, undo, pause gate)"
         shell: pwsh
         run: |
@@ -491,6 +505,9 @@ jobs:
             tests/e2e-actions-results.txt
             tests/e2e-key-route-results.txt
             tests/e2e-msaa-fault-results.txt
+            tests/e2e-caret-follow-results.txt
+            caret-events.log
+            caret-engine-error.log
             msaa-events.log
             msaa-engine-error.log
             key-events-good.log
