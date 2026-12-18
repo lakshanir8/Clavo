@@ -55,6 +55,12 @@ WaitLog(needle, ms := 4000) {
     }
     return false
 }
+NumField(line, key) {
+    ; the leading quote keeps "x" from matching inside "caret_x"
+    if RegExMatch(line, '"' key '":(-?\d+)', &m)
+        return Integer(m[1])
+    return ""
+}
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -99,7 +105,35 @@ Sleep(1500)
 sl := FileExist(shellLog) ? FileRead(shellLog, "UTF-8") : ""
 Check("shell placed popup from engine caret x,y", InStr(sl, '"event":"placed"') > 0 && !InStr(sl, '"caret_x":-1'))
 Check("popup window visible when placed", InStr(sl, '"visible":true') > 0)
-Check("popup follows caret moves", InStr(sl, '"event":"moved"') > 0)
+; The popup followed the caret. Assert what matters, and something that cannot race: every time
+; the shell placed the window, its x,y were the caret x,y the engine sent, and the caret sat in at
+; least two different places during the session - so "it followed" is not one lucky placement.
+; This used to look for a "moved" event. The shell writes that only from a caret event, the engine
+; sends a caret event only from a reposition 50 ms after a show, and that repositions only if the
+; caret happened to move inside the window. It passed in run 69 and failed in run 76 while run 76's
+; own shell-events.ndjson held five placements, each with x = caret_x and y = caret_y and no moved
+; event at all.
+placed := 0, offCaret := 0, noCaret := 0, seen := Map(), firstBad := ""
+for line in StrSplit(sl, "`n") {
+    if !InStr(line, '"event":"placed"')
+        continue
+    placed++
+    x := NumField(line, "x"), y := NumField(line, "y")
+    cx := NumField(line, "caret_x"), cy := NumField(line, "caret_y")
+    if cx = "" || cx = -1 {
+        noCaret++
+        continue
+    }
+    seen[cx] := 1
+    if x != cx || y != cy {
+        offCaret++
+        if firstBad = ""
+            firstBad := "first mismatch: popup " x "," y " vs caret " cx "," cy
+    }
+}
+Check("the popup was placed at the caret on every placement", placed > 0 && offCaret = 0 && noCaret = 0,
+    "placements " placed ", off the caret " offCaret ", no caret " noCaret (firstBad != "" ? "; " firstBad : ""))
+Check("the popup followed the caret across positions", seen.Count >= 2, "distinct caret x: " seen.Count)
 
 try FileCopy(shellLog, root "\shell-events.ndjson", 1)
 FileAppend("failed=" failed "`n", resPath, "UTF-8")
