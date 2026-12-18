@@ -69,6 +69,17 @@ NumField(line, key) {
         return Integer(m[1])
     return ""
 }
+; A placement is right when the card is next to the caret: its top on the caret line (placed
+; below) or its bottom just above it (placed above, with the shell's 28 px gap). The old checks
+; demanded the window sit exactly on the caret point, which a card that has to flip above the line
+; never does, so a correct flip read as a placement defect.
+Adjacent(line) {
+    x := NumField(line, "x"), y := NumField(line, "y"), h := NumField(line, "h")
+    cx := NumField(line, "caret_x"), cy := NumField(line, "caret_y")
+    if cx = "" || cx = -1 || x = "" || y = "" || h = ""
+        return false
+    return x = cx && (y = cy || y + h + 28 = cy)
+}
 NotepadText() {
     try return ControlGetText("Edit1", "ahk_exe notepad.exe")
     try return ControlGetText("RichEditD2DPT1", "ahk_exe notepad.exe")
@@ -178,8 +189,7 @@ Check("the popup followed a caret move made after the show", movedLine != "",
     movedLine != "" ? "driver " driver : "no moved event; driver " driver ", caret " (selAfter != selBefore ? "did move" : "never moved"))
 newY := NumField(movedLine, "caret_y")
 Check("the followed popup sits at the new caret",
-    movedLine != "" && NumField(movedLine, "x") = NumField(movedLine, "caret_x")
-        && NumField(movedLine, "y") = NumField(movedLine, "caret_y") && newY != beforeY,
+    movedLine != "" && Adjacent(movedLine) && newY != beforeY,
     "driver " driver ", caret y " beforeY " -> " (newY = "" ? "no moved event" : newY))
 Send("{Esc}")
 Sleep(300)
@@ -203,17 +213,17 @@ for line in StrSplit(sl, "`n") {
     if !InStr(line, '"event":"placed"')
         continue
     placed++
-    x := NumField(line, "x"), y := NumField(line, "y")
+    x := NumField(line, "x"), y := NumField(line, "y"), h := NumField(line, "h")
     cx := NumField(line, "caret_x"), cy := NumField(line, "caret_y")
     if cx = "" || cx = -1 {
         noCaret++
         continue
     }
     seen[cx] := 1
-    if x != cx || y != cy {
+    if !(x = cx && (y = cy || y + h + 28 = cy)) {
         offCaret++
         if firstBad = ""
-            firstBad := "first mismatch: popup " x "," y " vs caret " cx "," cy
+            firstBad := "first mismatch: popup " x "," y " h" h " vs caret " cx "," cy
     }
 }
 Check("the popup was placed at the caret on every placement", placed > 0 && offCaret = 0 && noCaret = 0,

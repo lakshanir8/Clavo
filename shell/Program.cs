@@ -924,6 +924,7 @@ internal sealed class PopupForm : Form
                         Location = PlaceNearCaret(new Point(mx.GetInt32(), my.GetInt32()));
                         _ctx.Log(JsonSerializer.SerializeToElement(new Dictionary<string, object> {
                             ["event"] = "moved", ["x"] = Location.X, ["y"] = Location.Y,
+                            ["w"] = Size.Width, ["h"] = Size.Height,
                             ["caret_x"] = mx.GetInt32(), ["caret_y"] = my.GetInt32() }));
                     }
                     break;
@@ -953,18 +954,25 @@ internal sealed class PopupForm : Form
         }
     }
 
-    // Popup placement: x,y is the caret's bottom-left (physical px). Stay inside
-    // the working area; flip above the caret line when the popup would overflow
-    // the bottom of the screen, so it never covers what is being typed.
+    // Popup placement: x,y is the caret's bottom-left (physical px). The card stays next to the
+    // caret: below it when there is room, above it when the room is only there. When it fits
+    // neither - a tall card with the caret near the bottom of the screen - it takes the side with
+    // more room and is allowed to run past that edge of the working area. Clamping it to the top
+    // of the screen instead put it 337 px from the caret, over the line being typed: a placement
+    // that is not next to the caret is worse than one that is a few pixels off the screen.
+    // In every case the card's top is the caret line, or its bottom is just above it, so a check
+    // can say where it belongs without knowing which side was chosen.
     private Point PlaceNearCaret(Point caret)
     {
         var wa = Screen.FromPoint(caret).WorkingArea;
         var w = _contentSize.Width;
         var h = _contentSize.Height;
         var px = Math.Min(Math.Max(caret.X, wa.Left + 4), Math.Max(wa.Left + 4, wa.Right - w - 4));
-        var py = caret.Y;
-        if (py + h > wa.Bottom - 4) py = caret.Y - h - 28; // flip above the text line
-        if (py < wa.Top + 4) py = wa.Top + 4;
+        var roomBelow = (wa.Bottom - 4) - caret.Y;
+        var roomAbove = caret.Y - 28 - (wa.Top + 4);
+        var py = caret.Y;                                   // below the line
+        if (h > roomBelow && (h <= roomAbove || roomAbove > roomBelow))
+            py = caret.Y - h - 28;                          // above it, with the gap
         return new Point(px, py);
     }
 
