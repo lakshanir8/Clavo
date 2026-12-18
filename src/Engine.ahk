@@ -343,8 +343,9 @@ class Engine {
             "opts", Map("maxTokens", Actions.MaxTokens(spec, text), "multiline", spec["multiline"])))
         this.act := Map("id", id, "name", name, "spec", spec, "text", text, "src", src,
             "hwnd", ctx["hwnd"], "exe", ctx["exe"], "readMs", readMs, "t0", t0)
+        pos := Win.CaretPos()          ; so the surface can put a "working" note next to the caret
         this.Log(Map("event", "action-request", "name", name, "route", route["route"], "api", route["api"],
-            "src", src, "inChars", StrLen(text), "readMs", readMs))
+            "src", src, "inChars", StrLen(text), "readMs", readMs, "caretX", pos["x"], "caretY", pos["y"]))
         return true
     }
 

@@ -243,6 +243,73 @@ internal sealed class PopupContext : ApplicationContext
     // signal with a cap instead of sleeping a guessed four seconds on every run.
     internal TaskCompletionSource? MgrReady;
 
+    // ---- in-place actions: say what is happening -------------------------------------------
+    // A hotkey that shows nothing until the text changes reads as broken, and a refusal that is
+    // only in a log file is worse. A small non-activating card next to the caret says "working",
+    // then "done", then goes away, or says why it refused in plain words. It never takes focus:
+    // the engine refuses to paste into a window the user has left, and the card must not be the
+    // thing that moves them.
+    private Toast? _toast;
+
+    internal void ActionWorking(JsonElement ev)
+    {
+        var verb = Kind(ev) switch
+        {
+            "rewrite" => "Rewriting",
+            "expand" => "Continuing",
+            "shorten" => "Shortening",
+            "fill" => "Filling in",
+            _ => "Working"
+        };
+        ShowToast(verb + "\u2026", ev, 30000);
+    }
+
+    internal void ActionFinished(JsonElement ev)
+    {
+        var kind = ev.TryGetProperty("event", out var k) ? k.GetString() : "";
+        if (kind == "action")
+        {
+            ShowToast("Done. Ctrl+Alt+Z puts it back.", ev, 1800);
+            return;
+        }
+        ShowToast(PlainReason(ev), ev, 5000);
+    }
+
+    private static string Kind(JsonElement ev) =>
+        ev.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+
+    // Every refusal reason the engine can send, in words a person can act on.
+    internal static string PlainReason(JsonElement ev)
+    {
+        var reason = ev.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : "";
+        var message = ev.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "";
+        return reason switch
+        {
+            "paused" => "Paused. Press Ctrl+Alt+P to resume.",
+            "needs-selection" => "Select the text first, then try again.",
+            "needs-instruction" => "Type what you want in the field first.",
+            "password" => "That is a password field, so I left it alone.",
+            "readonly" => "That field is read-only.",
+            "excluded" => "This app is on the do-not-touch list.",
+            "self" => "That is Clavo's own window.",
+            "busy" => "Still working on the last one.",
+            "disabled" => "In-place actions are switched off in settings.",
+            "no-route" => "No model is set up yet. See docs/DEMO.md.",
+            "too-long" => "That selection is too long for one request.",
+            "unknown" => "That action is not one I know.",
+            "" => string.IsNullOrEmpty(message) ? "It did not work, and it did not say why." : message,
+            _ => string.IsNullOrEmpty(message) ? (reason ?? "") : message!
+        };
+    }
+
+    private void ShowToast(string text, JsonElement ev, int ms)
+    {
+        var x = ev.TryGetProperty("caretX", out var mx) && mx.ValueKind == JsonValueKind.Number ? mx.GetInt32() : 0;
+        var y = ev.TryGetProperty("caretY", out var my) && my.ValueKind == JsonValueKind.Number ? my.GetInt32() : 0;
+        _toast ??= new Toast();
+        _toast.ShowText(text, x, y, ms);
+    }
+
     internal void RequestNotes()
     {
         SendRawToEngine("{\"cmd\":\"list-notes\"}");
@@ -867,6 +934,10 @@ internal sealed class PopupForm : Form
                     Forward(ev);
                     break;
                 case "ready": _ctx.EngineReady = true; break;
+                case "action-request": _ctx.ActionWorking(ev); break;
+                case "action": _ctx.ActionFinished(ev); break;
+                case "action-error": _ctx.ActionFinished(ev); break;
+                case "action-refused": _ctx.ActionFinished(ev); break;
                 case "focus": _ctx.EngineFocus(); break;
                 case "paused": _ctx.SetPaused(true); break;
                 case "resumed": _ctx.SetPaused(false); break;
@@ -923,6 +994,59 @@ internal sealed class PopupForm : Form
 // The "Open Clavo" window: a normal window (not topmost, closable) hosting
 // ui/manager.html. Lists, adds, edits and deletes notes; the shell owns the
 // file and the engine reload.
+// A small card next to the caret: "Rewriting...", "Done", or why it refused. Never activates, so
+// it cannot be the reason the engine thinks the user left the field.
+internal sealed class Toast : Form
+{
+    private readonly Label _label;
+    private readonly System.Windows.Forms.Timer _hide = new();
+
+    public Toast()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+        BackColor = Color.FromArgb(32, 34, 37);
+        _label = new Label
+        {
+            AutoSize = true,
+            ForeColor = Color.FromArgb(230, 232, 235),
+            Font = new Font("Segoe UI", 9f),
+            Padding = new Padding(10, 6, 10, 6)
+        };
+        Controls.Add(_label);
+        _hide.Tick += (_, _) => { _hide.Stop(); Hide(); };
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x08000000;   // WS_EX_NOACTIVATE
+            return cp;
+        }
+    }
+
+    public void ShowText(string text, int x, int y, int ms)
+    {
+        _label.Text = text;
+        var size = _label.PreferredSize;
+        Size = new Size(size.Width + 20, size.Height + 12);
+        var screen = Screen.FromPoint(new Point(Math.Max(0, x), Math.Max(0, y))).WorkingArea;
+        var left = Math.Min(Math.Max(screen.Left, x), screen.Right - Width);
+        var top = Math.Min(Math.Max(screen.Top, y + 8), screen.Bottom - Height);
+        Location = new Point(left, top);
+        Show();
+        _hide.Stop();
+        _hide.Interval = Math.Max(600, ms);
+        _hide.Start();
+    }
+}
+
 internal sealed class ManagerForm : Form
 {
     private readonly Options _opt;
