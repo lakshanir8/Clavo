@@ -116,6 +116,32 @@ jobs:
           Get-Content actions-mock.log -ErrorAction SilentlyContinue | Select-Object -Last 3
           exit $code
 
+      - name: "Key-route e2e (the user's own API key: bearer header, provider error text, nothing eaten)"
+        shell: pwsh
+        run: |
+          # The key route is the one a person pays for, so it is proved here against a mock that
+          # enforces the key: no account, no bill, nothing leaves loopback. It cannot prove a real
+          # provider's own wording, its rate-limit headers or its streaming shape; those stay untested
+          # rather than bought.
+          $srv = Start-Process python -ArgumentList "bench/mock-model-server.py","--port","8101","--delay-ms","40","--key","sk-clavo-test-8f2a-not-a-real-key","--log","key-mock.log" -PassThru
+          Start-Sleep 2
+          $code = 1
+          try {
+            pwsh tests\run-tests.ps1 -Script tests\e2e-key-route.ahk -TimeoutSec 300 -Results tests\e2e-key-route-results.txt -Ahk "$PWD\ahk\AutoHotkey64.exe"
+            $code = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          }
+          foreach ($n in @("good","bad","dead")) {
+            Copy-Item "$env:TEMP\pp-key-$n\events.log" "key-events-$n.log" -ErrorAction SilentlyContinue
+            Copy-Item "$env:TEMP\pp-key-$n\engine-error.log" "key-engine-error-$n.log" -ErrorAction SilentlyContinue
+            Write-Host "--- journal $n"
+            Get-Content "key-events-$n.log" -ErrorAction SilentlyContinue | Select-Object -Last 6
+          }
+          Write-Host "--- what the mock was sent"
+          Get-Content key-mock.log -ErrorAction SilentlyContinue | Select-Object -Last 4
+          exit $code
+
       - name: "Pause late-press probe (a pause hotkey delivered late must not re-pause after the hook resumed)"
         shell: pwsh
         run: pwsh tests\run-tests.ps1 -Script tests\e2e-pause-late.ahk -TimeoutSec 120 -Results tests\e2e-pause-late-results.txt
@@ -441,6 +467,13 @@ jobs:
             ffmpeg.log
             installer/Clavo-Setup-*.exe
             tests/e2e-actions-results.txt
+            tests/e2e-key-route-results.txt
+            key-events-good.log
+            key-events-bad.log
+            key-events-dead.log
+            key-engine-error-bad.log
+            key-engine-error-dead.log
+            key-mock.log
             actions-events.log
             actions-engine-error.log
             actions-mock.log

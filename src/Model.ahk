@@ -270,7 +270,10 @@ class AiClient {
         catch as e {
             this.pending := false
             SetTimer(this.pollFn, 0)
-            this.lastError := "poll: " e.Message
+            ; A closed port and an unreachable host arrive here, not in Send's catch, so the hex
+            ; code is translated here too: "poll: (0x80072EFD)" tells a person nothing.
+            friendly := AiClient.FriendlyError(e.Message)
+            this.lastError := friendly = e.Message ? "poll: " e.Message : friendly
             id := this.reqId, why := this.lastError
             route := this.job["route"]
             return this.onDone.Call(id, "", A_TickCount - this.sentAt, 0, Map("ok", 0, "error", why, "route", route["route"], "api", route["api"]))

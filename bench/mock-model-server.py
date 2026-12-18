@@ -96,6 +96,9 @@ class Handler(BaseHTTPRequestHandler):
             # the local route sends none by design. Everything else must authenticate when
             # --require-key is on, which is how the key route's header is proved.
             is_local = str(body.get("model") or "").endswith("-local")
+            if args.key and (self.headers.get("Authorization") or "") != "Bearer " + args.key:
+                self._note(path, body, 401)
+                return self._send(401, {"error": {"message": "invalid api key"}})
             if args.require_key and not is_local and not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 self._note(path, body, 401)
                 return self._send(401, {"error": {"message": "missing bearer token"}})
@@ -106,6 +109,9 @@ class Handler(BaseHTTPRequestHandler):
             })
 
         if path.endswith("/messages"):
+            if args.key and self.headers.get("x-api-key") != args.key:
+                self._note(path, body, 401)
+                return self._send(401, {"error": {"message": "invalid api key"}})
             if not self.headers.get("x-api-key"):
                 self._note(path, body, 401)
                 return self._send(401, {"error": {"message": "missing x-api-key"}})
@@ -129,6 +135,7 @@ def main():
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--delay-ms", type=int, default=0)
     p.add_argument("--require-key", action="store_true")
+    p.add_argument("--key", default="")   # exact bearer the mock will accept; a wrong one gets a 401
     p.add_argument("--log", default="")
     args = p.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)

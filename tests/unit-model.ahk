@@ -126,6 +126,12 @@ Check("reply of the wrong shape is empty", Model.Parse(rOai, '{"choices":[]}')["
 Check("provider error text", Model.ErrorText('{"error":{"message":"bad key"}}') = "bad key")
 Check("provider error text, plain", Model.ErrorText('{"message":"nope"}') = "nope")
 Check("error text of junk is empty", Model.ErrorText("oops") = "")
+; The transport's own text is a hex code; a person gets a sentence instead.
+Check("a closed port is named", AiClient.FriendlyError("(0x80072EFD)") = "nothing is listening on that address")
+Check("an unknown host is named", AiClient.FriendlyError("(0x80072EE7)") = "nothing is listening on that address")
+Check("a timeout is named", AiClient.FriendlyError("(0x80072EE2)") = "the server did not answer in time")
+Check("a name that will not resolve is named", AiClient.FriendlyError("(0x800C0005)") = "the address could not be resolved")
+Check("an error we do not know is passed through", AiClient.FriendlyError("something else") = "something else")
 
 ; --- actions --------------------------------------------------------
 Check("four actions", Actions.Names().Length = 4)
