@@ -96,7 +96,25 @@ Send("^a")
 Sleep(200)
 from := StrLen(LogText())
 Send("^!r")
-Check("the hotkey is answered", WaitLog('"event":"action"', 20000, from))
+answered := WaitLog('"event":"action"', 20000, from)
+Check("the hotkey is answered", answered)
+; When nothing happened, say which of the three it was: never registered, registered and never
+; delivered, or delivered and refused before journalling. A test that fails without naming which
+; is a test that costs a run to read.
+Check("the action hotkeys were registered", InStr(LogText(), '"event":"action-hotkeys"') && InStr(LogText(), '^!r') && InStr(LogText(), '^!z'), "see the action-hotkeys line in the journal")
+errPath := data "\engine-error.log"
+Check("the engine did not die", !FileExist(errPath), FileExist(errPath) ? SubStr(StrReplace(FileRead(errPath, "UTF-8"), "`n", " "), 1, 180) : "")
+if !answered {
+    from2 := StrLen(LogText())
+    Send("^!p")
+    control := WaitLog('"event":"paused"', 6000, from2)
+    Check("a control hotkey still reaches the engine", control, control ? "the pause chord worked, so delivery works and the action hotkey is the problem" : "no synthetic hotkey reached the engine in this session")
+    if control {
+        Send("^!p")
+        WaitLog('"event":"resumed"', 4000)
+    }
+    Check("the journal says why nothing happened", InStr(SubStr(LogText(), from + 1), '"event":"action-refused"') || InStr(SubStr(LogText(), from + 1), '"event":"error"'))
+}
 jl := SubStr(LogText(), from + 1)
 Check("the selection was read, not the whole field", InStr(jl, '"src":"selection"'))
 Check("the model was asked over the local route", InStr(jl, '"route":"local"') && InStr(jl, '"api":"llamacpp"'))

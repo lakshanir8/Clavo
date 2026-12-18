@@ -279,7 +279,7 @@ class Engine {
             if key = ""
                 continue
             try {
-                Hotkey(key, ObjBindMethod(this, "RunAction", name))   ; a bare method reference leaves `this` unbound
+                Hotkey(key, ObjBindMethod(this, "RunActionHotkey", name))
                 this.hotkeysRegistered.Push(key)
             } catch as e {
                 this.Log(Map("event", "error", "message", "bad hotkey '" key "' for " name ": " e.Message))
@@ -288,12 +288,31 @@ class Engine {
         key := Trim(String(this.cfg["actionUndo"]))
         if key != "" {
             try {
-                Hotkey(key, ObjBindMethod(this, "UndoLast"))
+                Hotkey(key, ObjBindMethod(this, "UndoHotkey"))
                 this.hotkeysRegistered.Push(key)
             } catch as e {
                 this.Log(Map("event", "error", "message", "bad hotkey '" key "' for undo: " e.Message))
             }
         }
+        ; One line saying what was registered. Without it, "the hotkey did nothing" cannot be told
+        ; apart from "the hotkey was never registered", and that ambiguity has cost a run.
+        keys := ""
+        for k in this.hotkeysRegistered
+            keys .= (keys = "" ? "" : " ") . k
+        this.Log(Map("event", "action-hotkeys", "enabled", this.cfg["actionsEnabled"],
+            "count", this.hotkeysRegistered.Length, "keys", keys))
+    }
+
+    ; Hotkey handlers. A hotkey callback is called with the hotkey's own name as its first
+    ; argument, and a closure over a for-loop variable does not carry the loop's value into the
+    ; call: that combination killed the engine on the first press, twice, in two different ways.
+    ; These take the bound value and swallow the rest.
+    RunActionHotkey(name, *) {
+        this.RunAction(name)
+    }
+
+    UndoHotkey(*) {
+        this.UndoLast()
     }
 
     ; ---- in-place actions ----------------------------------------------

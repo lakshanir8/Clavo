@@ -106,6 +106,13 @@ jobs:
           } finally {
             Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
           }
+          # The engine's own journal and fatal log live in the test's temp folder, which is not
+          # uploaded. Without these a dead engine looks exactly like a hotkey that did nothing.
+          Copy-Item "$env:TEMP\pp-act\events.log" actions-events.log -ErrorAction SilentlyContinue
+          Copy-Item "$env:TEMP\pp-act\engine-error.log" actions-engine-error.log -ErrorAction SilentlyContinue
+          Write-Host "--- engine journal"
+          Get-Content actions-events.log -ErrorAction SilentlyContinue | Select-Object -Last 12
+          if (Test-Path actions-engine-error.log) { Write-Host "--- engine fatal log"; Get-Content actions-engine-error.log }
           Get-Content actions-mock.log -ErrorAction SilentlyContinue | Select-Object -Last 3
           exit $code
 
@@ -434,6 +441,9 @@ jobs:
             ffmpeg.log
             installer/Clavo-Setup-*.exe
             tests/e2e-actions-results.txt
+            actions-events.log
+            actions-engine-error.log
+            actions-mock.log
             e2e-data/
             tests/e2e-focus-results.txt
             engine-events.log
