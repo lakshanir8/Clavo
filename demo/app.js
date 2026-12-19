@@ -178,15 +178,19 @@ async function accept() {
   if (!S.ghost) return;
   const caret = ta.selectionStart, v = ta.value, ghost = S.ghost;
   S.undo = { value: v, caret };
+  // The clipboard is a convenience, never a precondition: a browser that denies it, or prompts
+  // and waits, must not stop the accept. Every clipboard step races a short deadline and a miss
+  // falls through to a direct insert, logged as such.
+  const withDeadline = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("clipboard-timeout")), ms))]);
   let restored = false, prev = null;
   try {
-    prev = await navigator.clipboard.readText();
-    await navigator.clipboard.writeText(ghost);
+    prev = await withDeadline(navigator.clipboard.readText(), 250);
+    await withDeadline(navigator.clipboard.writeText(ghost), 250);
     restored = true;
-  } catch { /* clipboard blocked: insert directly and say so */ }
+  } catch { /* clipboard blocked or slow: insert directly and say so */ }
   ta.value = v.slice(0, caret) + ghost + v.slice(caret);
   ta.selectionStart = ta.selectionEnd = caret + ghost.length;
-  if (restored) { try { await navigator.clipboard.writeText(prev); } catch { restored = false; } }
+  if (restored) { try { await withDeadline(navigator.clipboard.writeText(prev), 250); } catch { restored = false; } }
   S.acceptedChars += ghost.length;
   log({ event: "accept", chars: ghost.length, clipboard: restored ? "saved-and-restored" : "unavailable" });
   S.ghost = ""; render(); ta.focus();
