@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clavo demo: everything wired</title>
+<link rel="stylesheet" href="popup.css">
+<style>
+  :root{--bg:#f7f5f1;--ink:#1f2328;--ink2:#4a5160;--ink3:#8a909c;--line:#e6e2da;--card:#fff;--accent:#2f4f7f}
+  html[data-theme="dark"]{--bg:#17191c;--ink:#e6e8eb;--ink2:#b6bcc6;--ink3:#7d8492;--line:#2a2e34;--card:#202225;--accent:#8ab4f8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,Segoe UI,Inter,sans-serif}
+  .wrap{display:grid;grid-template-columns:1fr 380px;gap:18px;padding:18px;max-width:1280px;margin:0 auto}
+  h1{font-size:16px;margin:0 0 2px}
+  .sub{color:var(--ink3);font-size:12px;margin-bottom:12px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}
+  label{font-size:12px;color:var(--ink2)}
+  select,input[type=text],input[type=password],input[type=url]{background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--ink);font:inherit}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+  .editor{position:relative;border:1px solid var(--line);border-radius:10px;min-height:180px;background:var(--card)}
+  .mirror,.ta{font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:12px;white-space:pre-wrap;word-break:break-word}
+  .mirror{position:absolute;inset:0;color:transparent;pointer-events:none;overflow:hidden}
+  .mirror .g{color:#9aa0a6}
+  html[data-theme="dark"] .mirror .g{color:#6f7684}
+  .ta{position:relative;width:100%;min-height:180px;border:0;background:transparent;color:var(--ink);resize:vertical;outline:none}
+  .stats{font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--ink2)}
+  .log{font:11px/1.45 ui-monospace,Menlo,monospace;background:#0d1117;color:#c9d1d9;border-radius:10px;padding:10px;height:230px;overflow:auto;white-space:pre-wrap}
+  .pill{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink2)}
+  .card-host{position:relative;height:0}
+  #card{position:absolute;left:0;top:8px;width:520px;max-width:100%;z-index:5}
+  .hidden{display:none!important}
+  ul.gaps{margin:6px 0 0 16px;padding:0;color:var(--ink2);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Clavo: wired demo</h1>
+    <div class="sub">Real model in the page, real decisions in the log. Type below; Tab accepts, Esc dismisses.</div>
+    <div class="panel">
+      <div class="row">
+        <label for="app">Target app</label>
+        <select id="app">
+          <option value="notepad">Notepad (text)</option>
+          <option value="gmail">Gmail (text)</option>
+          <option value="terminal">Terminal</option>
+          <option value="1password">1Password</option>
+        </select>
+        <label for="fieldkind">Field</label>
+        <select id="fieldkind">
+          <option value="text">plain text</option>
+          <option value="password">password</option>
+          <option value="readonly">read-only</option>
+        </select>
+        <span class="pill" id="routePill">route: local</span>
+        <span class="pill" id="statePill">running</span>
+      </div>
+      <div class="editor" id="editorWrap">
+        <div class="mirror" id="mirror"></div>
+        <textarea class="ta" id="ta" spellcheck="false" placeholder="Start typing, for example: the meeting has been"></textarea>
+      </div>
+      <div class="row">
+        <button id="accept">Accept (Tab)</button>
+        <button class="ghost" id="dismiss">Dismiss (Esc)</button>
+        <button class="ghost" id="undo">Undo last accept</button>
+        <button class="ghost" id="pause">Pause</button>
+      </div>
+      <div class="card-host">
+        <div class="pp-card hidden" id="card" role="dialog" aria-label="Clavo suggestions">
+          <div class="pp-search"><input class="pp-input" id="q" type="text" readonly aria-label="Query"><span class="pp-kbd">esc</span></div>
+          <div class="pp-list" id="list"></div>
+          <div class="pp-foot"><span><b>Tab</b> accept</span><span><b>Esc</b> dismiss</span><span class="pp-count" id="count"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <div class="stats" id="stats">model: loading…</div>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h1 style="font-size:14px">Settings (live)</h1>
+      <div class="row"><label><input type="checkbox" id="blockTerminal" checked> Block Terminal</label></div>
+      <div class="row"><label><input type="checkbox" id="block1p" checked> Block 1Password</label></div>
+      <div class="row"><label><input type="checkbox" id="refusePw" checked> Refuse password fields</label></div>
+      <div class="row"><label><input type="checkbox" id="refuseRo" checked> Refuse read-only fields</label></div>
+      <div class="row"><label for="tier">Model tier</label>
+        <select id="tier"><option value="135">SmolLM2 135M (default)</option><option value="360">SmolLM2 360M</option></select>
+      </div>
+      <div class="row"><label for="key">Cloud key (route 2)</label><input type="password" id="key" placeholder="sk-... never stored" size="18"></div>
+      <div class="row"><label for="base">Cloud base URL</label><input type="url" id="base" value="https://api.openai.com/v1" size="20"></div>
+      <div class="row"><label><input type="checkbox" id="dark"> Dark theme</label></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h1 style="font-size:14px">Decision log (one line per decision)</h1>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h1 style="font-size:14px">Not wired in this demo, and why</h1>
+      <ul class="gaps" id="gaps"></ul>
+    </div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

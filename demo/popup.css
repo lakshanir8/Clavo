@@ -1,0 +1,148 @@
+/* Cadence fonts, bundled locally (OFL): Inter, Nunito, Geist Mono */
+@font-face{font-family:Inter;font-weight:400;src:url(vendor/fonts/inter-latin-400-normal-C38fXH4l.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Inter;font-weight:500;src:url(vendor/fonts/inter-latin-500-normal-Cerq10X2.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Inter;font-weight:600;src:url(vendor/fonts/inter-latin-600-normal-LgqL8muc.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Inter;font-weight:700;src:url(vendor/fonts/inter-latin-700-normal-Yt3aPRUw.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Nunito;font-weight:800;src:url(vendor/fonts/nunito-latin-800-normal-Dz8SOQK_.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Nunito;font-weight:900;src:url(vendor/fonts/nunito-latin-900-normal-BVB1fGs6.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Geist Mono";font-weight:500;src:url(vendor/fonts/geist-mono-latin-500-normal-YINYabwD.woff2) format("woff2");font-display:swap}
+
+/* Clavo popup — Cadence design language (tokens from cadence-ui demo), DevLang palette, system dark/light */
+:root{
+  --canvas:#F2F1F7; --card:#FFFFFF; --track:#EEEDF3;
+  --ink:#121116; --ink-2:#5B5965; --ink-3:#666470; --line:#0000000F;
+  --brand:#C4421B; --on-brand:#FFFFFF; --focus:#2E6BFF; --good:#0A6F47; --warn:#A93206;
+  --r-card:24px; --r-tile:16px; --r-control:12px; --r-small:8px;
+  --font-text:"Inter",-apple-system,"SF Pro Text",system-ui,"Segoe UI",sans-serif;
+  --font-round:"Nunito",ui-rounded,"SF Pro Rounded",system-ui,sans-serif;
+  --font-mono:"Geist Mono",ui-monospace,Consolas,monospace;
+  --shadow-pop:inset 0 0 0 1px #00000014; /* window is region-clipped to the card; outer shadows get clipped */
+  --sel-bg:color-mix(in srgb, var(--brand) 10%, var(--card));
+}
+html[data-theme="dark"]{
+  --canvas:#100E17; --card:#1C1926; --track:#2B2738;
+  --ink:#F7F5FB; --ink-2:#B6B3C3; --ink-3:#9794A5; --line:#FFFFFF12;
+  --brand:#FF7A4D; --on-brand:#2A0E04; --focus:#8CB2FF; --good:#3EDD9F; --warn:#FF8C5A;
+  --shadow-pop:inset 0 0 0 1px #ffffff1f;
+}
+*{box-sizing:border-box; margin:0; padding:0}
+html,body{background:transparent}
+body{
+  font-family:var(--font-text); color:var(--ink);
+  -webkit-font-smoothing:antialiased; user-select:none; overflow:hidden;
+}
+.pp-stage{padding:20px; display:inline-block; min-width:100%}
+.pp-card{
+  width:var(--pp-w,560px);
+  background:var(--card);
+  border-radius:var(--r-card);
+  box-shadow:var(--shadow-pop);
+  overflow:hidden;
+  display:flex; flex-direction:column;
+  animation:pp-in 120ms ease-out;
+}
+@keyframes pp-in{from{opacity:0; transform:translateY(4px) scale(.99)} to{opacity:1; transform:none}}
+
+/* search */
+.pp-search{display:flex; align-items:center; gap:10px; padding:14px 16px 10px}
+.pp-search svg{flex:0 0 18px; width:18px; height:18px; color:var(--ink-3)}
+.pp-input{
+  flex:1; border:0; outline:0; background:transparent;
+  font:15px var(--font-text); color:var(--ink);
+}
+.pp-input::placeholder{color:var(--ink-3)}
+.pp-kbd{
+  font:10px var(--font-mono); color:var(--ink-3);
+  border:1px solid var(--line); border-radius:var(--r-small);
+  padding:2px 6px; background:var(--track);
+}
+
+/* list */
+.pp-list{max-height:308px; overflow-y:auto; padding:2px 8px 8px}
+.pp-list::-webkit-scrollbar{width:8px}
+.pp-list::-webkit-scrollbar-thumb{background:var(--track); border-radius:8px}
+.pp-row{
+  display:flex; align-items:center; gap:12px;
+  padding:9px 10px; border-radius:var(--r-control);
+  cursor:default; position:relative;
+}
+.pp-row.sel{background:var(--sel-bg); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent)}
+.pp-row.sel::before{
+  content:""; position:absolute; left:2px; top:10px; bottom:10px; width:3px;
+  border-radius:3px; background:var(--brand);
+}
+.pp-ic{
+  flex:0 0 30px; width:30px; height:30px; border-radius:9px;
+  background:var(--track); display:flex; align-items:center; justify-content:center;
+}
+.pp-ic svg{width:16px; height:16px; color:var(--ink-2)}
+.pp-row.sel .pp-ic{background:color-mix(in srgb, var(--brand) 14%, var(--track))}
+.pp-row.sel .pp-ic svg{color:var(--brand)}
+.pp-main{flex:1; min-width:0}
+.pp-title{
+  font-size:13.5px; font-weight:600; letter-spacing:-.1px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.pp-title mark{background:none; color:var(--brand); font-weight:700}
+.pp-sub{
+  font-size:12px; color:var(--ink-2); margin-top:1px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.pp-tags{flex:0 0 auto; display:flex; gap:5px; max-width:38%; overflow:hidden}
+.pp-chip{
+  font:10px var(--font-mono); color:var(--brand);
+  background:color-mix(in srgb, var(--brand) 10%, var(--card));
+  border:1px solid color-mix(in srgb, var(--brand) 18%, transparent);
+  border-radius:99px; padding:2px 8px; white-space:nowrap;
+}
+.pp-empty{padding:26px 0 22px; text-align:center; color:var(--ink-3); font-size:13px}
+
+/* footer */
+.pp-foot{
+  display:flex; align-items:center; gap:14px;
+  padding:8px 16px; border-top:1px solid var(--line);
+  font:10.5px var(--font-mono); color:var(--ink-3);
+}
+.pp-foot b{font-weight:600; color:var(--ink-2)}
+.pp-open{margin-left:8px; color:var(--brand); font-weight:600; cursor:pointer}
+.pp-open:hover{text-decoration:underline}
+.pp-count{margin-left:auto}
+
+/* toast (demo / errors) */
+.pp-toast{
+  position:fixed; left:50%; bottom:26px; transform:translateX(-50%);
+  background:var(--ink); color:var(--card);
+  font:12px var(--font-text); padding:8px 14px; border-radius:99px;
+  box-shadow:var(--shadow-pop); opacity:0; transition:opacity 150ms;
+  pointer-events:none;
+}
+.pp-toast.on{opacity:1}
+
+/* Cadence motion: short 150ms transform/background transitions */
+.pp-row{transition:background .15s, transform .15s, box-shadow .15s}
+.pp-row:active{transform:scale(.995)}
+.pp-chip{transition:background .15s}
+.pp-ic{transition:background .15s}
+.pp-ic svg{transition:color .15s}
+
+/* Tempo mascot states */
+.pp-hero{
+  display:flex; align-items:center; gap:12px;
+  padding:2px 16px 8px; color:var(--ink-2); font-size:12.5px;
+}
+.pp-hero .tempo-host{flex:0 0 44px}
+.pp-hero b{color:var(--ink); font-weight:600}
+.pp-empty .tempo-host{margin:0 auto 4px; display:block}
+@media (prefers-reduced-motion: reduce){
+  .pp-card{animation:none}
+  .pp-row, .pp-chip, .pp-ic, .pp-ic svg{transition:none}
+}
+
+/* ghost mode: one inline suggestion line, no popup chrome */
+.pp-card.ghost{width:auto; max-width:520px; border-radius:var(--r-control)}
+.pp-card.ghost .pp-search, .pp-card.ghost .pp-hero, .pp-card.ghost .pp-foot{display:none}
+.pp-ghostline{display:flex; align-items:center; gap:10px; padding:8px 14px}
+.pp-ghosttext{
+  font:italic 14px var(--font-text); color:var(--ink-3);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:440px;
+}
