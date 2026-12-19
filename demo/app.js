@@ -1,8 +1,6 @@
 // Clavo wired demo: a real model in the page, real decisions in the log.
 // Everything here runs in the browser. The AHK engine cannot run in a page, so the rules are a
 // faithful port of Engine.ahk's decisions, not the engine itself; see the gaps panel.
-import { pipeline, env, TextStreamer } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm";
-env.allowLocalModels = false;
 
 const $ = (id) => document.getElementById(id);
 const ta = $("ta"), mirror = $("mirror"), card = $("card"), list = $("list"), logEl = $("log"),
@@ -15,6 +13,22 @@ const S = {
   acceptedChars: 0, decisions: 0, app: "notepad", field: "text",
 };
 window.__demoStats = S;
+
+// The model lives in worker.js. Nothing on this thread ever runs inference, so typing, Tab and the
+// log stay responsive while a suggestion is being generated.
+const wk = new Worker("worker.js", { type: "module" });
+let rid = 0;
+const pending = new Map();
+wk.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === "progress") {
+    statsEl.textContent = `model: downloading ${(d.loaded / 1e6).toFixed(1)} / ${(d.total / 1e6).toFixed(1)} MB`;
+    return;
+  }
+  const p = pending.get(d.rid);
+  if (p) { pending.delete(d.rid); p(d); }
+};
+const call = (msg) => new Promise((res) => { const r = ++rid; pending.set(r, res); wk.postMessage(Object.assign({ rid: r }, msg)); });
 
 const MODELS = {
   "135": "HuggingFaceTB/SmolLM2-135M-Instruct",
@@ -61,23 +75,15 @@ function render() {
 
 async function loadModel(tier) {
   const id = MODELS[tier];
-  if (S.model && S.modelId === id) return S.model;
-  const t0 = performance.now();
+  if (S.model && S.modelId === id) return;
   S.model = null; S.modelId = id; render();
   log({ event: "model-load-start", id, tier });
-  let got = 0, total = 0;
-  const pipe = await pipeline("text-generation", id, {
-    dtype: "q8", device: "wasm",
-    progress_callback: (p) => {
-      if (p.status === "progress" && p.total) { got = p.loaded; total = p.total;
-        statsEl.textContent = `model: downloading ${(got / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB`; }
-    },
-  });
-  S.model = pipe;
-  S.loadMs = Math.round(performance.now() - t0);
+  const r = await call({ type: "load", modelId: id });
+  if (r.type === "error") { log({ event: "model-error", message: r.message }); return; }
+  S.model = true;
+  S.loadMs = r.ms;
   log({ event: "model-load", id, ms: S.loadMs });
   render();
-  return pipe;
 }
 
 function refuse(reason) {
@@ -106,24 +112,13 @@ function clean(text, promptText) {
 }
 
 async function localSuggest(prefix) {
-  const model = await loadModel(S.tier);
+  await loadModel(S.tier);
   // Plain continuation: the text so far is the prompt and the model writes what comes next.
-  // return_full_text:false gives the continuation only, so a model that echoes the input cannot
-  // pass an echo off as a suggestion. The chat-template route is in the gaps list: this tokenizer
-  // round-trip came back as a prompt the model continued with the word "system".
-  const prompt = prefix;
-  const t0 = performance.now();
-  let first = 0;
-  let streamer = null;
-  try {
-    streamer = new TextStreamer(model.tokenizer, { skip_prompt: true, skip_special_tokens: true,
-      callback_function: () => { if (!first) first = Math.round(performance.now() - t0); } });
-  } catch { /* no streamer: first-token equals the whole call */ }
-  const out = await model(prompt, Object.assign({ max_new_tokens: 12, do_sample: false, return_full_text: false },
-    streamer ? { streamer } : {}));
-  S.lastMs = Math.round(performance.now() - t0);
-  S.firstTokenMs = first || S.lastMs;
-  return clean(out[0].generated_text, prompt);
+  // return_full_text:false gives the continuation only, so an echo cannot pass as a suggestion.
+  const r = await call({ type: "gen", prompt: prefix, max: 12 });
+  if (r.type === "error") { log({ event: "model-error", message: r.message }); return ""; }
+  S.lastMs = r.ms; S.firstTokenMs = r.firstTokenMs;
+  return clean(r.text, prefix);
 }
 
 async function cloudSuggest(prefix) {
@@ -245,6 +240,8 @@ $("gaps").innerHTML = [
   "Cross-app undo: undo here restores the field's previous text, not another app's edit.",
 ].map((x) => `<li>${x}</li>`).join("");
 
+window.addEventListener("error", (e) => log({ event: "page-error", message: String(e.message || e) }));
+window.addEventListener("unhandledrejection", (e) => log({ event: "page-rejection", message: String(e.reason && e.reason.message || e.reason) }));
 log({ event: "ready", engine: "browser-port", tiers: Object.keys(MODELS) });
 render();
 loadModel(S.tier).then(() => { log({ event: "ready-model" }); suggest(); });
